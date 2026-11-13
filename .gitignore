@@ -29,3 +29,11 @@ guide_extrait.txt
 __pycache__/
 *.pyc
 .temp/
+
+# rapport PFE (local only)
+Rapport_PFE_*.pdf
+rapport-assets/
+rapport-figures.html
+generate_rapport*.py
+generate_diagrams.py
+capture_screens.py
