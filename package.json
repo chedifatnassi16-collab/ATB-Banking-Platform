@@ -1,0 +1,11 @@
+{
+  "name": "atb-bank-pfe",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ATB Arab Tunisian Bank — React Vite + Express + PostgreSQL",
+  "scripts": {
+    "dev:server": "npm run dev --prefix server",
+    "dev:client": "npm run dev --prefix client",
+    "seed": "npm run seed --prefix server"
+  }
+}
