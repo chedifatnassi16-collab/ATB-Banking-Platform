@@ -1,6 +1,8 @@
-import { useState } from 'react';
-import { NavLink, Outlet, Navigate, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { NavLink, Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { fetchClientAccounts, fetchClientRequests } from '../api/client';
+import { Modal } from '../components/Requests';
 
 const links = [
   {
@@ -65,6 +67,17 @@ const links = [
     ),
   },
   {
+    to: '/client/demandes',
+    label: 'Mes demandes',
+    badge: 'pending',
+    ico: (
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <rect x="5" y="4" width="14" height="17" rx="2" />
+        <path d="M9 4.5h6M9 10h6M9 14h6M9 18h3" />
+      </svg>
+    ),
+  },
+  {
     to: '/client/profil',
     label: 'Profil',
     ico: (
@@ -77,13 +90,51 @@ const links = [
 ];
 
 export default function ClientLayout() {
-  const { user, loading, logout } = useAuth();
+  const { user, loading, logout, switchAccount } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [open, setOpen] = useState(false);
+  const [accounts, setAccounts] = useState([]);
+  const [activeAccountId, setActiveAccountId] = useState(null);
+  const [pendingCount, setPendingCount] = useState(0);
+  const [switchOpen, setSwitchOpen] = useState(false);
+  const [target, setTarget] = useState(null);
+  const [switching, setSwitching] = useState(false);
+
+  const isClient = user?.role === 'client';
+
+  // Comptes du client et nombre de demandes en attente (rafraîchis à chaque page).
+  useEffect(() => {
+    if (!isClient) return;
+    fetchClientAccounts()
+      .then((d) => {
+        setAccounts(d.accounts || []);
+        setActiveAccountId(d.active_account_id);
+      })
+      .catch(() => {});
+    fetchClientRequests()
+      .then((d) =>
+        setPendingCount(
+          [...d.card_requests, ...d.account_requests, ...d.transfer_requests].filter(
+            (r) => r.status === 'en_attente'
+          ).length
+        )
+      )
+      .catch(() => {});
+  }, [isClient, location.pathname]);
 
   if (loading) return <div className="loading">Chargement…</div>;
   if (!user) return <Navigate to="/login" replace />;
   if (user.role !== 'client') return <Navigate to="/admin" replace />;
+
+  const activeAccount = accounts.find((a) => a.id === activeAccountId);
+
+  const confirmSwitch = async () => {
+    if (!target) return;
+    setSwitching(true);
+    await switchAccount(target);
+    navigate('/login', { replace: true });
+  };
 
   return (
     <div className={`client-shell ${open ? 'nav-open' : ''}`}>
@@ -106,9 +157,28 @@ export default function ClientLayout() {
             >
               <span className="nav-ico">{l.ico}</span>
               <span>{l.label}</span>
+              {l.badge === 'pending' && pendingCount > 0 && <span className="rq-count">{pendingCount}</span>}
             </NavLink>
           ))}
         </nav>
+
+        {accounts.length > 1 && activeAccount && (
+          <div className="rq-account-switch">
+            <small>Compte actif</small>
+            <strong>
+              {activeAccount.account_type} · {activeAccount.account_number}
+            </strong>
+            <button
+              type="button"
+              onClick={() => {
+                setTarget(accounts.find((a) => a.id !== activeAccountId) || null);
+                setSwitchOpen(true);
+              }}
+            >
+              Changer de compte
+            </button>
+          </div>
+        )}
 
         <button
           type="button"
@@ -139,6 +209,50 @@ export default function ClientLayout() {
           <Outlet />
         </main>
       </div>
+
+      {switchOpen && (
+        <Modal
+          title="Changer de compte"
+          onClose={() => !switching && setSwitchOpen(false)}
+          footer={
+            <>
+              <button className="btn-atb ghost" type="button" disabled={switching} onClick={() => setSwitchOpen(false)}>
+                Annuler
+              </button>
+              <button className="btn-atb" type="button" disabled={switching || !target} onClick={confirmSwitch}>
+                {switching ? 'Déconnexion…' : 'Confirmer et me reconnecter'}
+              </button>
+            </>
+          }
+        >
+          <p className="rq-note">Choisissez le compte auquel accéder :</p>
+          {accounts.map((a) => {
+            const current = a.id === activeAccountId;
+            return (
+              <label
+                key={a.id}
+                className={`rq-account-option ${target?.id === a.id ? 'selected' : ''} ${current ? 'disabled' : ''}`}
+              >
+                <input
+                  type="radio"
+                  name="switch-account"
+                  disabled={current}
+                  checked={target?.id === a.id}
+                  onChange={() => setTarget(a)}
+                />
+                <span>
+                  <strong>{a.account_type}</strong> · {a.account_number}
+                  {current && ' (compte actuel)'}
+                </span>
+              </label>
+            );
+          })}
+          <div className="rq-banner">
+            Pour votre sécurité, votre session va être fermée. Reconnectez-vous avec vos identifiants
+            habituels : vous arriverez directement sur le compte choisi.
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

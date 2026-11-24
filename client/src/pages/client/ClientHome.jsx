@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fetchClientOverview } from '../../api/client';
+import { fetchAccountRequestEligibility, fetchClientOverview } from '../../api/client';
 
 function formatDate(iso) {
   return new Date(iso).toLocaleString('fr-FR');
@@ -9,12 +9,16 @@ function formatDate(iso) {
 export default function ClientHome() {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [eligible, setEligible] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
     fetchClientOverview()
       .then(setData)
       .catch(() => setError('Impossible de charger votre espace.'));
+    fetchAccountRequestEligibility()
+      .then((e) => setEligible(e.eligible))
+      .catch(() => {});
   }, []);
 
   if (error) return <div className="empty-state">{error}</div>;
@@ -39,6 +43,27 @@ export default function ClientHome() {
           </button>
         </div>
       </div>
+
+      {eligible && (
+        <div className="rq-banner cta">
+          <div>
+            <strong>Ouvrez votre compte Courant</strong>
+            <p>Vous avez un compte Épargne : demandez un compte Courant et sa carte, sans nouvelle inscription.</p>
+          </div>
+          <button className="btn-atb" type="button" onClick={() => navigate('/client/compte-courant')}>
+            Faire une demande
+          </button>
+        </div>
+      )}
+
+      {data.pending_requests > 0 && (
+        <div className="rq-banner" style={{ marginBottom: '1.2rem' }}>
+          {data.pending_requests} demande(s) en attente de validation par l’administration.{' '}
+          <button className="btn-atb soft" type="button" onClick={() => navigate('/client/demandes')}>
+            Voir mes demandes
+          </button>
+        </div>
+      )}
 
       <div className="cp-grid-3">
         <div className="stat-tile">

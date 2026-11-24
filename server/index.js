@@ -12,9 +12,11 @@ import {
 } from './db.js';
 import {
   login,
+  logout,
   registerClient,
   getUserFromToken,
   getAccountByUser,
+  getAccountsByUser,
   getCardByUser,
   toggleCardStatus,
   getTransactionsByUser,
@@ -32,6 +34,15 @@ import {
   createPasswordReset,
   resetPasswordWithToken,
   updatePassword,
+  createCardRequest,
+  getClientRequests,
+  getAccountRequestEligibility,
+  createAccountRequest,
+  listAdminRequests,
+  getPendingRequestCounts,
+  decideCardRequest,
+  decideAccountRequest,
+  decideTransferRequest,
 } from './bankingStore.js';
 import { sendPasswordResetEmail } from './mail.js';
 import { askLoanAssistant } from './loanAssistant.js';
@@ -44,16 +55,39 @@ const PORT = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json());
 
-function requireAuth(req, res, next) {
-  const user = getUserFromToken(req.headers.authorization);
-  if (!user) return res.status(401).json({ error: 'Non authentifié.' });
-  req.user = user;
-  next();
+/** Enveloppe async : renvoie err.status (ou 400) avec le message d'erreur. */
+const handle = (fn, okStatus = 200) => async (req, res) => {
+  try {
+    const result = await fn(req, res);
+    if (!res.headersSent) res.status(okStatus).json(result);
+  } catch (err) {
+    const status = err.status || 400;
+    if (status >= 500) console.error(err);
+    res.status(status).json({ error: err.message });
+  }
+};
+
+async function requireAuth(req, res, next) {
+  try {
+    const user = await getUserFromToken(req.headers.authorization);
+    if (!user) return res.status(401).json({ error: 'Non authentifié.' });
+    req.user = user;
+    next();
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message });
+  }
 }
 
 function requireAdmin(req, res, next) {
   if (req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Accès administrateur requis.' });
+  }
+  next();
+}
+
+function requireClient(req, res, next) {
+  if (req.user.role !== 'client') {
+    return res.status(403).json({ error: 'Espace client uniquement.' });
   }
   next();
 }
@@ -113,32 +147,31 @@ app.post('/api/contact', async (req, res) => {
 });
 
 // Auth
-app.post('/api/auth/login', (req, res) => {
-  const { email, password } = req.body || {};
-  const result = login(email, password);
-  if (!result) return res.status(401).json({ error: 'Email ou mot de passe incorrect.' });
-  res.json(result);
-});
+app.post(
+  '/api/auth/login',
+  handle(async (req, res) => {
+    const { email, password, account_id } = req.body || {};
+    const result = await login(email, password, account_id);
+    if (!result) return res.status(401).json({ error: 'Email ou mot de passe incorrect.' });
+    return result;
+  })
+);
 
-app.post('/api/auth/register', (req, res) => {
-  try {
-    const result = registerClient(req.body || {});
-    res.status(201).json(result);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
+app.post('/api/auth/register', handle((req) => registerClient(req.body || {}), 201));
 
 app.get('/api/auth/me', requireAuth, (req, res) => {
   res.json(req.user);
 });
+
+/** Ferme la session côté serveur (le jeton n'est plus accepté). */
+app.post('/api/auth/logout', requireAuth, handle((req) => logout(req.user.id)));
 
 app.post('/api/auth/forgot-password', async (req, res) => {
   try {
     const email = req.body?.email;
     if (!email) return res.status(400).json({ error: 'Email requis.' });
 
-    const reset = createPasswordReset(email);
+    const reset = await createPasswordReset(email);
     // Always return success message to avoid email enumeration in real apps;
     // for this demo we still reveal preview when possible.
     if (!reset) {
@@ -167,84 +200,137 @@ app.post('/api/auth/forgot-password', async (req, res) => {
       demoTempPassword: reset.tempPassword,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 
-app.post('/api/auth/reset-password', (req, res) => {
-  try {
+app.post(
+  '/api/auth/reset-password',
+  handle(async (req) => {
     const { token, password } = req.body || {};
-    const user = resetPasswordWithToken(token, password);
-    res.json({ success: true, user });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
+    const user = await resetPasswordWithToken(token, password);
+    return { success: true, user };
+  })
+);
 
-app.post('/api/auth/change-password', requireAuth, (req, res) => {
-  try {
+app.post(
+  '/api/auth/change-password',
+  requireAuth,
+  handle(async (req) => {
     const { currentPassword, newPassword } = req.body || {};
-    const user = updatePassword(req.user.id, currentPassword, newPassword);
-    res.json({ success: true, user });
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
+    const user = await updatePassword(req.user.id, currentPassword, newPassword);
+    return { success: true, user };
+  })
+);
 
 // Client banking
-app.get('/api/client/overview', requireAuth, (req, res) => {
-  if (req.user.role !== 'client') {
-    return res.status(403).json({ error: 'Espace client uniquement.' });
-  }
-  res.json({
-    user: req.user,
-    account: getAccountByUser(req.user.id),
-    card: getCardByUser(req.user.id),
-    transactions: getTransactionsByUser(req.user.id).slice(0, 8),
-    loans: getLoansByUser(req.user.id),
-    notifications: getNotificationsByUser(req.user.id).slice(0, 5),
-  });
-});
+app.get(
+  '/api/client/overview',
+  requireAuth,
+  requireClient,
+  handle(async (req) => {
+    const accId = req.user.active_account_id;
+    const [account, accounts, card, transactions, loans, notifications, requests] = await Promise.all([
+      getAccountByUser(req.user.id, accId),
+      getAccountsByUser(req.user.id),
+      getCardByUser(req.user.id, accId),
+      getTransactionsByUser(req.user.id, accId),
+      getLoansByUser(req.user.id),
+      getNotificationsByUser(req.user.id),
+      getClientRequests(req.user.id),
+    ]);
+    const pending = [
+      ...requests.card_requests,
+      ...requests.account_requests,
+      ...requests.transfer_requests,
+    ].filter((r) => r.status === 'en_attente').length;
+    return {
+      user: req.user,
+      account,
+      accounts,
+      card,
+      transactions: transactions.slice(0, 8),
+      loans,
+      notifications: notifications.slice(0, 5),
+      pending_requests: pending,
+    };
+  })
+);
 
-app.get('/api/client/transactions', requireAuth, (req, res) => {
-  res.json(getTransactionsByUser(req.user.id));
-});
+app.get(
+  '/api/client/accounts',
+  requireAuth,
+  requireClient,
+  handle(async (req) => ({
+    active_account_id: req.user.active_account_id,
+    accounts: await getAccountsByUser(req.user.id),
+  }))
+);
 
-app.post('/api/client/transfer', requireAuth, (req, res) => {
-  try {
-    const result = createTransfer(req.user.id, req.body || {});
-    res.status(201).json(result);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
+app.get(
+  '/api/client/transactions',
+  requireAuth,
+  handle((req) => getTransactionsByUser(req.user.id, req.user.active_account_id))
+);
 
-app.get('/api/client/card', requireAuth, (req, res) => {
-  res.json(getCardByUser(req.user.id));
-});
+/** Crée une demande de virement « en attente de validation » (aucun débit immédiat). */
+app.post(
+  '/api/client/transfer',
+  requireAuth,
+  requireClient,
+  handle((req) => createTransfer(req.user.id, req.user.active_account_id, req.body || {}), 201)
+);
 
-app.post('/api/client/card/toggle', requireAuth, (req, res) => {
-  try {
-    res.json(toggleCardStatus(req.user.id));
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
+app.get(
+  '/api/client/card',
+  requireAuth,
+  handle((req) => getCardByUser(req.user.id, req.user.active_account_id))
+);
 
-app.get('/api/client/loans', requireAuth, (req, res) => {
-  res.json({
-    loans: getLoansByUser(req.user.id),
-  });
-});
+/** Blocage direct désactivé : renvoie 403 (le client doit faire une demande). */
+app.post('/api/client/card/toggle', requireAuth, handle(() => toggleCardStatus()));
 
-app.post('/api/client/loans/request', requireAuth, (req, res) => {
-  try {
-    const loan = requestLoan(req.user.id, req.body || {});
-    res.status(201).json(loan);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
+app.post(
+  '/api/client/card/requests',
+  requireAuth,
+  requireClient,
+  handle((req) => createCardRequest(req.user.id, req.user.active_account_id, req.body || {}), 201)
+);
+
+app.get(
+  '/api/client/requests',
+  requireAuth,
+  requireClient,
+  handle((req) => getClientRequests(req.user.id))
+);
+
+app.get(
+  '/api/client/account-request/eligibility',
+  requireAuth,
+  requireClient,
+  handle((req) => getAccountRequestEligibility(req.user.id))
+);
+
+app.post(
+  '/api/client/account-requests',
+  requireAuth,
+  requireClient,
+  handle((req) => createAccountRequest(req.user.id, req.body || {}), 201)
+);
+
+app.get(
+  '/api/client/loans',
+  requireAuth,
+  handle(async (req) => ({
+    loans: await getLoansByUser(req.user.id),
+  }))
+);
+
+app.post(
+  '/api/client/loans/request',
+  requireAuth,
+  handle((req) => requestLoan(req.user.id, req.body || {}), 201)
+);
 
 app.post('/api/client/loan-assistant', requireAuth, async (req, res) => {
   try {
@@ -256,51 +342,93 @@ app.post('/api/client/loan-assistant', requireAuth, async (req, res) => {
   }
 });
 
+app.get(
+  '/api/client/notifications',
+  requireAuth,
+  handle((req) => getNotificationsByUser(req.user.id))
+);
 
-app.get('/api/client/notifications', requireAuth, (req, res) => {
-  res.json(getNotificationsByUser(req.user.id));
-});
-
-app.post('/api/client/notifications/read', requireAuth, (req, res) => {
-  res.json(markNotificationsRead(req.user.id));
-});
+app.post(
+  '/api/client/notifications/read',
+  requireAuth,
+  handle((req) => markNotificationsRead(req.user.id))
+);
 
 // Admin
-app.get('/api/admin/overview', requireAuth, requireAdmin, (_req, res) => {
-  res.json(getAdminOverview());
-});
+app.get('/api/admin/overview', requireAuth, requireAdmin, handle(() => getAdminOverview()));
 
 app.get('/api/admin/rules', requireAuth, requireAdmin, (_req, res) => {
   res.json(getAssociationRules());
 });
 
-app.get('/api/admin/users', requireAuth, requireAdmin, (_req, res) => {
-  res.json(listUsers());
-});
+app.get('/api/admin/users', requireAuth, requireAdmin, handle(() => listUsers()));
 
-app.post('/api/admin/users', requireAuth, requireAdmin, (req, res) => {
-  try {
-    res.status(201).json(adminCreateUser(req.body, req.user.id));
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
+app.post(
+  '/api/admin/users',
+  requireAuth,
+  requireAdmin,
+  handle((req) => adminCreateUser(req.body, req.user.id), 201)
+);
 
-app.put('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
-  try {
-    res.json(adminUpdateUser(req.params.id, req.body, req.user.id));
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
+app.put(
+  '/api/admin/users/:id',
+  requireAuth,
+  requireAdmin,
+  handle((req) => adminUpdateUser(req.params.id, req.body, req.user.id))
+);
 
-app.delete('/api/admin/users/:id', requireAuth, requireAdmin, (req, res) => {
-  try {
-    res.json(adminDeleteUser(req.params.id, req.user.id));
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
-});
+app.delete(
+  '/api/admin/users/:id',
+  requireAuth,
+  requireAdmin,
+  handle((req) => adminDeleteUser(req.params.id, req.user.id))
+);
+
+// Admin — demandes (cartes, comptes Courant, virements)
+app.get('/api/admin/requests', requireAuth, requireAdmin, handle(() => listAdminRequests()));
+
+app.get(
+  '/api/admin/requests/counts',
+  requireAuth,
+  requireAdmin,
+  handle(() => getPendingRequestCounts())
+);
+
+const DECIDERS = {
+  card: decideCardRequest,
+  account: decideAccountRequest,
+  transfer: decideTransferRequest,
+};
+
+app.post(
+  '/api/admin/requests/:type/:id/decision',
+  requireAuth,
+  requireAdmin,
+  handle((req) => {
+    const decide = DECIDERS[req.params.type];
+    if (!decide) {
+      const err = new Error('Type de demande inconnu.');
+      err.status = 404;
+      throw err;
+    }
+    const { decision, reason } = req.body || {};
+    return decide(req.user.id, req.params.id, decision, reason);
+  })
+);
+
+app.get(
+  '/api/admin/notifications',
+  requireAuth,
+  requireAdmin,
+  handle((req) => getNotificationsByUser(req.user.id))
+);
+
+app.post(
+  '/api/admin/notifications/read',
+  requireAuth,
+  requireAdmin,
+  handle((req) => markNotificationsRead(req.user.id))
+);
 
 await initDb();
 

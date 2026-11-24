@@ -61,4 +61,28 @@ export const updateAdminUser = (id, payload) =>
 export const deleteAdminUser = (id) =>
   api.delete(`/admin/users/${id}`).then((r) => r.data);
 
+// Session
+export const logoutRequest = () => api.post('/auth/logout').then((r) => r.data);
+
+// Client — comptes et demandes
+export const fetchClientAccounts = () => api.get('/client/accounts').then((r) => r.data);
+export const fetchClientRequests = () => api.get('/client/requests').then((r) => r.data);
+export const createCardRequest = (payload) =>
+  api.post('/client/card/requests', payload).then((r) => r.data);
+export const fetchAccountRequestEligibility = () =>
+  api.get('/client/account-request/eligibility').then((r) => r.data);
+export const createAccountRequest = (payload) =>
+  api.post('/client/account-requests', payload).then((r) => r.data);
+
+// Admin — demandes
+export const fetchAdminRequests = () => api.get('/admin/requests').then((r) => r.data);
+export const fetchAdminRequestCounts = () =>
+  api.get('/admin/requests/counts').then((r) => r.data);
+export const decideAdminRequest = (type, id, payload) =>
+  api.post(`/admin/requests/${type}/${id}/decision`, payload).then((r) => r.data);
+export const fetchAdminNotifications = () =>
+  api.get('/admin/notifications').then((r) => r.data);
+export const markAdminNotificationsRead = () =>
+  api.post('/admin/notifications/read').then((r) => r.data);
+
 export default api;

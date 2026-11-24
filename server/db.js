@@ -7,32 +7,111 @@ import {
   branches,
   bankInfo,
 } from './data/fallback.js';
+import {
+  BANKING_DDL,
+  STATS_DDL,
+  seedBankingIfEmpty,
+  seedStatsIfEmpty,
+} from './bankingSchema.js';
 
 dotenv.config();
 
 const { Pool } = pg;
+// Les montants NUMERIC sont renvoyés en nombres JS.
+pg.types.setTypeParser(1700, (v) => (v === null ? null : Number(v)));
+
 const useFallback = process.env.USE_FALLBACK !== 'false';
+const connectionString =
+  process.env.DATABASE_URL || 'postgresql://postgres:postgres@localhost:5432/atb_bank';
 
 let pool = null;
-let dbReady = false;
+let dbReady = false; // statistiques publiques servies par PostgreSQL
+let bankingReady = false; // partie bancaire (obligatoirement PostgreSQL)
+
+/** Crée la base (ex. atb_bank) si elle n'existe pas encore. */
+async function ensureDatabase() {
+  const url = new URL(connectionString);
+  const dbName = decodeURIComponent(url.pathname.replace(/^\//, '')) || 'atb_bank';
+  if (!/^[a-zA-Z0-9_]+$/.test(dbName)) throw new Error(`Nom de base invalide : ${dbName}`);
+  url.pathname = '/postgres';
+  const admin = new pg.Client({ connectionString: url.toString() });
+  await admin.connect();
+  try {
+    const { rowCount } = await admin.query('SELECT 1 FROM pg_database WHERE datname = $1', [dbName]);
+    if (rowCount === 0) {
+      await admin.query(`CREATE DATABASE ${dbName}`);
+      console.log(`Base PostgreSQL « ${dbName} » créée.`);
+    }
+  } finally {
+    await admin.end();
+  }
+}
 
 export async function initDb() {
-  if (useFallback) {
-    console.log('Using in-memory fallback data (set USE_FALLBACK=false to use PostgreSQL).');
-    return { mode: 'fallback' };
-  }
-
   try {
-    pool = new Pool({ connectionString: process.env.DATABASE_URL });
-    await pool.query('SELECT 1');
-    dbReady = true;
-    console.log('Connected to PostgreSQL.');
+    await ensureDatabase();
+    pool = new Pool({ connectionString });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(BANKING_DDL);
+      await client.query(STATS_DDL);
+      const seeded = await seedBankingIfEmpty(client);
+      const statsSeeded = await seedStatsIfEmpty(client);
+      await client.query('COMMIT');
+      if (seeded) console.log('Données bancaires de démonstration importées dans PostgreSQL.');
+      if (statsSeeded) console.log('Statistiques importées dans PostgreSQL.');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+    bankingReady = true;
+    dbReady = !useFallback;
+    console.log(
+      `Connecté à PostgreSQL (banque : PostgreSQL, statistiques : ${dbReady ? 'PostgreSQL' : 'données locales'}).`
+    );
     return { mode: 'postgres' };
   } catch (err) {
-    console.warn('PostgreSQL unavailable, falling back to local data:', err.message);
+    console.error('PostgreSQL indisponible — la partie bancaire ne peut pas démarrer :', err.message);
     pool = null;
     dbReady = false;
+    bankingReady = false;
     return { mode: 'fallback' };
+  }
+}
+
+export function isBankingReady() {
+  return bankingReady;
+}
+
+function requirePool() {
+  if (!bankingReady || !pool) {
+    const err = new Error('Base de données indisponible. Vérifiez DATABASE_URL dans server/.env.');
+    err.status = 503;
+    throw err;
+  }
+  return pool;
+}
+
+export function query(text, params) {
+  return requirePool().query(text, params);
+}
+
+/** Exécute fn(client) dans une transaction SQL (BEGIN / COMMIT / ROLLBACK). */
+export async function withTransaction(fn) {
+  const client = await requirePool().connect();
+  try {
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
   }
 }
 

@@ -2,27 +2,37 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   createTransfer,
   fetchClientOverview,
+  fetchClientRequests,
   fetchClientTransactions,
 } from '../../api/client';
+import { Modal, StatusPill, formatDateTime, formatTnd } from '../../components/Requests';
 
 const QUICK = [
-  { beneficiary: 'STEG Tunisie', motif: 'facture électricité' },
-  { beneficiary: 'Loyer appartement', motif: 'loyer' },
-  { beneficiary: 'Sara Trabelsi', motif: 'remboursement' },
+  { beneficiary_name: 'STEG Tunisie', beneficiary_rib: '', motif: 'facture électricité' },
+  { beneficiary_name: 'Loyer appartement', beneficiary_rib: '', motif: 'loyer' },
+  { beneficiary_name: 'Sara Trabelsi', beneficiary_rib: 'TN59123456789012345', motif: 'remboursement' },
 ];
 
+const EMPTY = { source_account_id: '', beneficiary_name: '', beneficiary_rib: '', amount: '', motif: '' };
+
 export default function TransfersPage() {
-  const [form, setForm] = useState({ beneficiary: '', amount: '', motif: '' });
+  const [form, setForm] = useState(EMPTY);
   const [message, setMessage] = useState({ type: '', text: '' });
-  const [balance, setBalance] = useState(null);
+  const [accounts, setAccounts] = useState([]);
+  const [activeId, setActiveId] = useState(null);
   const [txs, setTxs] = useState([]);
+  const [requests, setRequests] = useState([]);
   const [sending, setSending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
 
   const load = () =>
-    Promise.all([fetchClientOverview(), fetchClientTransactions()]).then(
-      ([overview, transactions]) => {
-        setBalance(overview.account?.balance);
+    Promise.all([fetchClientOverview(), fetchClientTransactions(), fetchClientRequests()]).then(
+      ([overview, transactions, reqs]) => {
+        setAccounts(overview.accounts || []);
+        setActiveId(overview.account?.id ?? null);
+        setForm((p) => ({ ...p, source_account_id: p.source_account_id || String(overview.account?.id || '') }));
         setTxs(transactions);
+        setRequests(reqs.transfer_requests || []);
       }
     );
 
@@ -35,27 +45,49 @@ export default function TransfersPage() {
     [txs]
   );
 
+  const source = accounts.find((a) => String(a.id) === String(form.source_account_id));
+  const pendingOnSource = requests
+    .filter((r) => r.status === 'en_attente' && String(r.source_account_id) === String(form.source_account_id))
+    .reduce((s, r) => s + Number(r.amount), 0);
+  const available = source ? Number(source.balance) - pendingOnSource : null;
+  const active = accounts.find((a) => a.id === activeId);
+
   const onChange = (e) => setForm((p) => ({ ...p, [e.target.name]: e.target.value }));
 
-  const onSubmit = async (e) => {
+  // Étape 1 : contrôle du formulaire puis récapitulatif.
+  const onReview = (e) => {
     e.preventDefault();
-    setSending(true);
     setMessage({ type: '', text: '' });
+    const amount = Number(form.amount);
+    if (!source) return setMessage({ type: 'err', text: 'Choisissez un compte source.' });
+    if (!(amount > 0)) return setMessage({ type: 'err', text: 'Montant invalide.' });
+    if (available != null && amount > available) {
+      return setMessage({ type: 'err', text: `Solde disponible insuffisant (${formatTnd(available)}).` });
+    }
+    setConfirming(true);
+  };
+
+  // Étape 2 : envoi de la demande (aucun débit avant validation admin).
+  const onConfirm = async () => {
+    setSending(true);
     try {
-      const result = await createTransfer({
-        beneficiary: form.beneficiary,
+      await createTransfer({
+        source_account_id: Number(form.source_account_id),
+        beneficiary_name: form.beneficiary_name,
+        beneficiary_rib: form.beneficiary_rib,
         amount: Number(form.amount),
         motif: form.motif,
       });
-      setBalance(result.account.balance);
-      setForm({ beneficiary: '', amount: '', motif: '' });
-      setMessage({ type: 'ok', text: 'Virement effectué avec succès.' });
+      setForm({ ...EMPTY, source_account_id: form.source_account_id });
+      setMessage({
+        type: 'ok',
+        text: 'Virement enregistré : en attente de validation par l’administration. Aucun montant n’est débité avant approbation.',
+      });
+      setConfirming(false);
       load();
     } catch (err) {
-      setMessage({
-        type: 'err',
-        text: err.response?.data?.error || 'Échec du virement.',
-      });
+      setMessage({ type: 'err', text: err.response?.data?.error || 'Échec de la demande de virement.' });
+      setConfirming(false);
     } finally {
       setSending(false);
     }
@@ -66,13 +98,13 @@ export default function TransfersPage() {
       <div className="cp-head">
         <div>
           <h1>Virements</h1>
-          <p>Envoyez de l’argent et suivez vos virements récents.</p>
+          <p>Chaque virement est validé par l’administration ATB avant son exécution.</p>
         </div>
-        {balance != null && (
+        {active && (
           <div className="stat-tile accent" style={{ minHeight: 'auto', padding: '0.85rem 1rem' }}>
-            <div className="lbl"><span>Solde</span></div>
+            <div className="lbl"><span>Solde · {active.account_type}</span></div>
             <div className="val" style={{ fontSize: '1.15rem' }}>
-              {Number(balance).toFixed(2)} TND
+              {Number(active.balance).toFixed(2)} TND
             </div>
           </div>
         )}
@@ -84,40 +116,65 @@ export default function TransfersPage() {
           <div className="filter-row">
             {QUICK.map((q) => (
               <button
-                key={q.beneficiary}
+                key={q.beneficiary_name}
                 type="button"
                 className="chip-btn"
-                onClick={() =>
-                  setForm((p) => ({
-                    ...p,
-                    beneficiary: q.beneficiary,
-                    motif: q.motif,
-                  }))
-                }
+                onClick={() => setForm((p) => ({ ...p, ...q }))}
               >
-                {q.beneficiary}
+                {q.beneficiary_name}
               </button>
             ))}
           </div>
-          <form className="form-stack" onSubmit={onSubmit}>
+          <form className="form-stack" onSubmit={onReview}>
             <label>
-              Bénéficiaire / RIB
-              <input
-                name="beneficiary"
-                value={form.beneficiary}
-                onChange={onChange}
-                required
-                placeholder="Nom ou RIB TN59..."
-              />
+              Compte source
+              <select name="source_account_id" value={form.source_account_id} onChange={onChange} required>
+                {accounts.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.account_type} · {a.account_number} · {Number(a.balance).toFixed(2)} TND
+                  </option>
+                ))}
+              </select>
             </label>
+            {available != null && (
+              <p className="rq-note">
+                Disponible : {formatTnd(available)}
+                {pendingOnSource > 0 && ` (dont ${formatTnd(pendingOnSource)} réservés par des virements en attente)`}
+              </p>
+            )}
+            <div className="form-row-2">
+              <label>
+                Nom du bénéficiaire
+                <input
+                  name="beneficiary_name"
+                  value={form.beneficiary_name}
+                  onChange={onChange}
+                  required
+                  minLength={2}
+                  placeholder="ex. Sara Trabelsi"
+                />
+              </label>
+              <label>
+                RIB du bénéficiaire
+                <input
+                  name="beneficiary_rib"
+                  value={form.beneficiary_rib}
+                  onChange={onChange}
+                  required
+                  pattern="\s*[Tt][Nn](\s*\d){10,24}\s*"
+                  title="RIB tunisien : TN suivi de chiffres (ex. TN59...)"
+                  placeholder="TN59..."
+                />
+              </label>
+            </div>
             <div className="form-row-2">
               <label>
                 Montant (TND)
                 <input
                   name="amount"
                   type="number"
-                  min="1"
-                  step="0.01"
+                  min="0.001"
+                  step="0.001"
                   value={form.amount}
                   onChange={onChange}
                   required
@@ -129,6 +186,7 @@ export default function TransfersPage() {
                   name="motif"
                   value={form.motif}
                   onChange={onChange}
+                  maxLength={300}
                   placeholder="ex. loyer"
                 />
               </label>
@@ -137,13 +195,33 @@ export default function TransfersPage() {
               <div className={`alert-box ${message.type}`}>{message.text}</div>
             )}
             <button className="btn-atb" type="submit" disabled={sending}>
-              {sending ? 'Envoi…' : 'Confirmer le virement'}
+              Vérifier et confirmer
             </button>
           </form>
         </div>
 
         <div className="cp-card">
-          <h3>Historique des virements</h3>
+          <h3>Mes demandes de virement</h3>
+          <div className="list-clean">
+            {requests.length === 0 && (
+              <div className="empty-state">Aucune demande de virement.</div>
+            )}
+            {requests.map((r) => (
+              <div key={r.id} className="list-row">
+                <div className="list-avatar out">↑</div>
+                <div className="list-meta">
+                  <strong>{r.beneficiary_name} · {formatTnd(r.amount)}</strong>
+                  <span>
+                    {r.source_account_type} → {r.beneficiary_rib} · {formatDateTime(r.created_at)}
+                    {r.decision_reason && ` · Motif : ${r.decision_reason}`}
+                  </span>
+                </div>
+                <StatusPill status={r.status} kind="transfer" />
+              </div>
+            ))}
+          </div>
+
+          <h3 style={{ marginTop: '1.5rem' }}>Historique des virements</h3>
           <div className="list-clean">
             {transferHistory.length === 0 && (
               <div className="empty-state">Aucun virement pour le moment.</div>
@@ -168,6 +246,35 @@ export default function TransfersPage() {
           </div>
         </div>
       </div>
+
+      {confirming && (
+        <Modal
+          title="Confirmer le virement"
+          onClose={() => !sending && setConfirming(false)}
+          footer={
+            <>
+              <button className="btn-atb ghost" type="button" disabled={sending} onClick={() => setConfirming(false)}>
+                Modifier
+              </button>
+              <button className="btn-atb" type="button" disabled={sending} onClick={onConfirm}>
+                {sending ? 'Envoi…' : 'Confirmer la demande'}
+              </button>
+            </>
+          }
+        >
+          <dl className="rq-recap">
+            <div><dt>Compte source</dt><dd>{source?.account_type} · {source?.account_number}</dd></div>
+            <div><dt>Bénéficiaire</dt><dd>{form.beneficiary_name}</dd></div>
+            <div><dt>RIB</dt><dd>{form.beneficiary_rib.replace(/\s+/g, '').toUpperCase()}</dd></div>
+            <div><dt>Montant</dt><dd>{formatTnd(form.amount)}</dd></div>
+            <div><dt>Motif</dt><dd>{form.motif || '—'}</dd></div>
+          </dl>
+          <p className="rq-note">
+            Le virement sera enregistré « En attente de validation ». Le montant ne sera transféré
+            qu’après approbation par l’administration.
+          </p>
+        </Modal>
+      )}
     </div>
   );
 }

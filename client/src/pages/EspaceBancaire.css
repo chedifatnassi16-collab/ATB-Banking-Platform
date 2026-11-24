@@ -1,0 +1,266 @@
+/* =====================================================
+   Espace bancaire — page dédiée Connexion / Inscription
+   Utilise les variables et classes existantes de site.css
+   (.form, .form-row, .alert, .btn, .section-head...).
+   ===================================================== */
+
+.eb {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(320px, 0.85fr) 1.15fr;
+  background: var(--surface);
+}
+
+/* ===== Panneau ATB ===== */
+
+.eb-brand {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+  color: #fff;
+  background: linear-gradient(150deg, #001f33 0%, #00304d 48%, #5a1a24 100%);
+}
+
+.eb-brand::after {
+  content: '';
+  position: absolute;
+  inset: auto -20% -25% 10%;
+  height: 60%;
+  background: radial-gradient(circle at center, rgba(230, 219, 185, 0.2), transparent 65%);
+  pointer-events: none;
+  animation: eb-drift 10s ease-in-out infinite alternate;
+}
+
+.eb-brand-inner {
+  position: relative;
+  z-index: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2rem;
+  padding: 2.2rem clamp(1.5rem, 3.5vw, 3.2rem) 3rem;
+  overflow-y: auto;
+}
+
+.eb-brand-logo {
+  align-self: flex-start;
+  background: #fff;
+  border-radius: 16px;
+  padding: 0.55rem 0.85rem;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.28);
+  animation: eb-rise 0.7s ease both;
+}
+
+.eb-brand-logo .atb-logo {
+  height: 78px;
+  width: auto;
+}
+
+.eb-eyebrow {
+  display: inline-block;
+  margin-bottom: 0.6rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sand);
+}
+
+.eb-brand-title {
+  max-width: 18ch;
+  margin-bottom: 1.4rem;
+  font-size: clamp(1.6rem, 2.6vw, 2.2rem);
+  color: #fff;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.3);
+}
+
+.eb-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.9rem;
+}
+
+.eb-timeline li {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.88);
+  animation: eb-rise 0.6s ease both;
+}
+
+.eb-timeline li:nth-child(2) { animation-delay: 0.08s; }
+.eb-timeline li:nth-child(3) { animation-delay: 0.16s; }
+.eb-timeline li:nth-child(4) { animation-delay: 0.24s; }
+
+.eb-timeline time {
+  font-weight: 700;
+  color: #ff9aa4;
+}
+
+/* ===== Colonne formulaire ===== */
+
+.eb-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.eb-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.2rem clamp(1rem, 3vw, 2.5rem);
+}
+
+.eb-back {
+  font-weight: 600;
+  font-size: 0.92rem;
+  color: var(--muted);
+  transition: color 0.2s ease;
+}
+
+.eb-back:hover {
+  color: var(--crimson);
+}
+
+.eb-close {
+  display: inline-grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: #fff;
+  color: var(--navy);
+  font-size: 1rem;
+  cursor: pointer;
+  transition: background 0.2s ease, color 0.2s ease, transform 0.2s ease;
+}
+
+.eb-close:hover {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #fff;
+  transform: rotate(90deg);
+}
+
+.eb-panel {
+  width: 100%;
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 0.5rem clamp(1rem, 3vw, 2.5rem) 3rem;
+  animation: eb-rise 0.5s ease both;
+}
+
+.eb-panel .section-head {
+  margin-bottom: 1.6rem;
+}
+
+.eb-mobile-logo {
+  display: none;
+}
+
+/* Onglets */
+.eb-tabs {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 5px;
+  margin-bottom: 1.6rem;
+  border-radius: 999px;
+  background: var(--sand-soft);
+  border: 1px solid var(--line);
+}
+
+.eb-tabs button {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  color: var(--navy);
+  border-radius: 999px;
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.25s ease;
+}
+
+.eb-tabs button.active {
+  color: #fff;
+}
+
+.eb-tabs-indicator {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: 5px;
+  width: calc(50% - 5px);
+  border-radius: 999px;
+  background: var(--crimson);
+  box-shadow: 0 10px 24px rgba(165, 40, 52, 0.3);
+  transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.eb-tabs.is-register .eb-tabs-indicator {
+  transform: translateX(100%);
+}
+
+.eb-form {
+  animation: eb-rise 0.35s ease both;
+}
+
+.eb-form .btn-primary {
+  width: 100%;
+}
+
+/* ===== Animations ===== */
+
+@keyframes eb-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes eb-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-40px) translateY(-12px);
+  }
+}
+
+/* ===== Responsive ===== */
+
+@media (max-width: 900px) {
+  .eb {
+    grid-template-columns: 1fr;
+  }
+
+  .eb-brand {
+    display: none;
+  }
+
+  .eb-mobile-logo {
+    display: block;
+    margin-bottom: 1.2rem;
+  }
+
+  .eb-mobile-logo .atb-logo {
+    height: 70px;
+    width: auto;
+  }
+}
