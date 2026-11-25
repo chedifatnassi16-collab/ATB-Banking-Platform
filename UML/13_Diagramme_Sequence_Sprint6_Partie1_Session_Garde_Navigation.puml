@@ -1,0 +1,141 @@
+@startuml 13_Diagramme_Sequence_Sprint6_Partie1_Session_Garde_Navigation
+' =============================================================================
+'  Diagramme de sequence - Sprint 6 (Partie 1) : Session et garde de navigation
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Sources : client/src/context/AuthContext.jsx (AuthProvider, logout,
+'            ClientSessionGuard), src/layouts/ClientLayout.jsx et AdminLayout.jsx
+'            (gardes), src/api/client.js (intercepteur de requete), src/App.jsx,
+'            server/index.js (requireAuth, requireClient, requireAdmin,
+'            /api/auth/me, /api/auth/logout), server/bankingStore.js
+'            (getUserFromToken, logout), server/auth.js (verifyToken)
+'
+'  Convention (identique aux diagrammes 03 a 12) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+' =============================================================================
+
+title Séquence de gestion de session et de garde de navigation — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Utilisateur\n(client / admin)" as U
+participant "Navigateur\n(localStorage)" as NAV
+participant "AuthContext\n(AuthProvider)" as CTX
+participant "Garde\n(ClientLayout / AdminLayout)" as GARDE
+participant "Page protégée" as PAGE
+participant "API Express\n(index.js + bankingStore.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+== 1. Ouverture ou actualisation d'une page protégée ==
+
+U -> NAV : ouvrir ou actualiser une URL protégée (ex. /client/carte)
+activate NAV
+NAV -> CTX : démarrer AuthProvider : jeton = localStorage("atb_token"),\nloading = vrai
+activate CTX
+NAV -> GARDE : routeur React : /client/* → ClientLayout, /admin/* → AdminLayout
+activate GARDE
+GARDE --> NAV : « Chargement… » tant que loading = vrai\n(aucune redirection prématurée)
+
+alt aucun jeton enregistré
+  CTX -> CTX : user = null, loading = faux
+else jeton présent
+  CTX -> API : GET /api/auth/me (Authorization: Bearer)
+  activate API
+  API -> API : requireAuth : signature HMAC-SHA256, expiration (8 h)
+  API -> DB : SELECT utilisateur (+ compte actif si client)
+  activate DB
+  DB --> API : utilisateur
+  deactivate DB
+  API -> API : rôle et token_version identiques à ceux du jeton ?
+
+  alt jeton valide
+    API --> CTX : 200 { utilisateur, compte actif }
+    CTX -> CTX : setUser(utilisateur), loading = faux
+  else expiré, signature invalide, déconnecté ailleurs,\nrôle modifié ou utilisateur supprimé
+    API --> CTX : 401 « Non authentifié. »
+    CTX -> NAV : supprimer "atb_token"
+    CTX -> CTX : user = null, loading = faux
+  end
+  deactivate API
+end
+
+== 2. Décision de la garde (côté React) ==
+
+GARDE -> CTX : lire user et loading
+alt user = null (non connecté ou session expirée)
+  GARDE -> NAV : redirection vers /login
+  NAV --> U : page de connexion
+else rôle différent de l'espace demandé (client sur /admin, admin sur /client)
+  GARDE -> NAV : redirection vers l'autre espace (/client ou /admin),\npas de page « accès interdit »
+else rôle correct
+  GARDE -> PAGE : afficher la page demandée
+  activate PAGE
+  PAGE -> API : appels de la page (jeton ajouté par l'intercepteur axios)
+  activate API
+  API -> API : requireAuth + requireClient ou requireAdmin\n(contrôle refait à CHAQUE requête)
+
+  alt autorisé
+    API -> DB : lecture des données
+    activate DB
+    DB --> API : données
+    deactivate DB
+    API --> PAGE : 200 données
+    PAGE --> NAV : page protégée affichée
+  else jeton expiré pendant l'utilisation (401) ou rôle insuffisant (403)
+    API --> PAGE : 401 / 403 { error }
+    PAGE --> NAV : message d'erreur ou chargement bloqué\n(pas de redirection automatique)
+    PAGE -[#7F7F7F]> NAV : <color:#7F7F7F>intercepteur de réponse 401 : déconnexion + /login «conceptuel»</color>
+  end
+  deactivate API
+  deactivate PAGE
+end
+
+== 3. Déconnexion ==
+
+opt bouton « Déconnexion », ou client qui quitte /client/* (ClientSessionGuard)
+  U -> NAV : déclencher la déconnexion
+  NAV -> CTX : logout()
+  CTX -> API : POST /api/auth/logout
+  activate API
+  API -> DB : UPDATE users SET token_version = token_version + 1
+  activate DB
+  DB --> API : OK
+  deactivate DB
+  API --> CTX : { ok : true } (jeton invalidé côté serveur)
+  deactivate API
+  CTX -> NAV : supprimer "atb_token", user = null
+  GARDE -> NAV : redirection vers /login ; l'ancien jeton sera refusé (401)
+end
+
+CTX -[#7F7F7F]> API : <color:#7F7F7F>renouvellement du jeton, cookie HttpOnly, expiration par inactivité «conceptuel»</color>
+
+deactivate GARDE
+deactivate CTX
+deactivate NAV
+
+note right of API
+  La vraie protection est côté serveur :
+  un appel direct à /api/admin/* avec un
+  jeton client reçoit 403, même sans
+  passer par l'interface React.
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+endlegend
+
+@enduml

@@ -1,0 +1,114 @@
+@startuml 06_Diagramme_Sequence_Sprint2_Partie2_Rechargement
+' =============================================================================
+'  Diagramme de sequence - Sprint 2 (Partie 2-B) : Recharge telephonique
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'
+'  *** SCENARIO CONCEPTUEL : la fonctionnalite N'EST PAS implementee. ***
+'  Dans le code, "recharge" n'existe que dans les donnees de demonstration
+'  (transaction type 'recharge', libelle 'Recharge mobile', montant negatif)
+'  et dans les statistiques / regles d'association. Il s'agit d'une recharge
+'  de credit telephonique DEBITEE du compte (pas d'un depot sur le compte).
+'
+'  Convention de CE diagramme :
+'    - message gris  : CONCEPTUEL (a creer)
+'    - message noir  : mecanisme EXISTANT reutilise tel quel
+'    - note jaune    : A CONFIRMER
+' =============================================================================
+
+title Séquence de recharge téléphonique depuis le compte — ATB Web (CONCEPTUEL)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ArrowColor #7F7F7F
+skinparam ArrowFontColor #7F7F7F
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "Page Recharge\n(à créer)" as PAGE <<conceptuel>> #EEEEEE
+participant "API Express\n(index.js + bankingStore.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+note over U, DB
+  <b>Scénario entièrement CONCEPTUEL</b> : aucune page, route ni fonction de recharge
+  n'existe aujourd'hui. Seuls les messages noirs réutilisent des mécanismes existants.
+end note
+
+' ---------------- 1. Formulaire ----------------
+U -> NAV : ouvrir « Recharge » dans l'espace client (/client/recharge)
+activate NAV
+NAV -> PAGE : afficher la page
+activate PAGE
+PAGE --> NAV : formulaire (opérateur, n° de téléphone, montant)
+NAV --> U : formulaire affiché
+U -> NAV : saisir les informations, cliquer « Recharger »
+NAV -> PAGE : onSubmit()
+PAGE -> PAGE : vérifier : champs remplis, n° à 8 chiffres, montant > 0
+
+alt information manquante ou montant invalide
+  PAGE --> NAV : message d'erreur sous le formulaire
+  NAV --> U : erreur affichée
+else données valides
+
+  ' ---------------- 2. Traitement serveur ----------------
+  PAGE -> API : POST /api/client/recharges\n{ operateur, telephone, montant } + jeton Bearer
+  activate API
+  API -[#000000]> API : <color:#000000>requireAuth + requireClient (middlewares existants)</color>
+
+  alt jeton absent, expiré ou rôle non client
+    API -[#000000]-> PAGE : <color:#000000>401 / 403 (comportement existant des routes /api/client)</color>
+    PAGE --> NAV : redirection vers /login
+  else client authentifié
+    API -> DB : SELECT compte actif ... FOR UPDATE
+    activate DB
+    DB --> API : compte (solde, statut)
+    deactivate DB
+
+    alt compte introuvable, inactif ou solde insuffisant
+      API --> PAGE : 400 / 404 { error }
+      PAGE --> NAV : message d'échec
+    else opération autorisée
+      group Transaction PostgreSQL (BEGIN ... COMMIT, ROLLBACK si erreur → 500)
+        API -> DB : UPDATE accounts SET balance = balance - montant
+        activate DB
+        API -> DB : INSERT INTO transactions\n(type 'recharge', libellé 'Recharge mobile', montant négatif)
+        API -> DB : INSERT INTO notifications (« Recharge effectuée »)
+        DB --> API : COMMIT
+        deactivate DB
+      end
+      API --> PAGE : 201 Created { transaction, nouveau solde }
+      PAGE --> NAV : confirmation + nouveau solde
+    end
+  end
+  deactivate API
+  NAV --> U : résultat affiché
+end
+
+deactivate PAGE
+deactivate NAV
+
+note right of API #FFF6D5
+  <b>À confirmer :</b> appel à l'opérateur
+  télécom (Ooredoo, Orange, Tunisie Telecom)
+  pour créditer réellement la ligne :
+  service externe absent du projet.
+end note
+
+legend right
+  <b>Légende</b>
+  <color:#7F7F7F>Message gris : CONCEPTUEL (à créer)</color>
+  Message noir : mécanisme EXISTANT réutilisé
+  Note jaune : À CONFIRMER
+endlegend
+
+@enduml

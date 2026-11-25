@@ -1,0 +1,104 @@
+@startuml 01b_Diagramme_Cas_Utilisation_Simplifie
+' =============================================================================
+'  Diagramme de cas d'utilisation SIMPLIFIE - Plateforme Bancaire ATB
+'  Vue d'ensemble de l'application : fonctionnalites existantes, plus un seul
+'  cas CONCEPTUEL (UC20, recharge telephonique : non implemente dans le code,
+'  voir 06_Diagramme_Sequence_Sprint2_Partie2_Rechargement.puml).
+'  Acteurs : Client et Administrateur.
+'  Le service e-mail (SMTP) et l'assistant IA sont des services du serveur,
+'  representes a l'interieur du systeme (et non comme des acteurs).
+'  Version detaillee : 01_Diagramme_Cas_Utilisation_Global.puml
+' =============================================================================
+
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam ArrowColor #333333
+skinparam actorBorderColor #1F3A5F
+skinparam usecaseBorderColor #1F3A5F
+skinparam usecaseBackgroundColor #FFFFFF
+skinparam rectangleBorderColor #1F3A5F
+
+' ---------------- Acteurs ----------------
+actor "Client" as Client
+actor "Administrateur" as Admin
+
+rectangle "Plateforme Bancaire ATB" {
+
+  ' ---- Accès et authentification (communs aux deux acteurs) ----
+  usecase "S'inscrire" as UC2
+  usecase "Se connecter" as UC3
+  usecase "Se déconnecter" as UC4
+  usecase "Récupérer son\nmot de passe" as UC5
+  usecase "Consulter ses\nnotifications" as UC6
+
+  ' ---- Espace client ----
+  usecase "Consulter les\ninformations publiques" as UC1
+  usecase "Gérer son profil" as UC7
+  usecase "Consulter ses comptes\net l'historique" as UC8
+  usecase "Demander l'ouverture\nd'un compte courant" as UC9
+  usecase "Demander le blocage /\ndéblocage de sa carte" as UC10
+  usecase "Effectuer un virement" as UC11
+  usecase "Suivre ses demandes" as UC12
+  usecase "Déposer une demande\nde crédit" as UC13
+  usecase "Simuler un crédit" as UC14
+  usecase "Interroger l'assistant\nIA crédits" as UC15
+  usecase "Effectuer une recharge\ntéléphonique" as UC20 <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F
+
+  ' ---- Administration ----
+  usecase "Consulter le tableau de\nbord et les statistiques" as UC16
+  usecase "Gérer les utilisateurs" as UC17
+  usecase "Traiter les demandes\n(cartes, comptes, virements)" as UC18
+  usecase "Notifier le client" as UC19
+
+  ' ---- Services du serveur ----
+  rectangle "Serveur ATB - services internes" {
+    usecase "Envoyer un e-mail\n(service SMTP)" as SRV1
+    usecase "Générer une réponse IA\n(assistant crédits)" as SRV2
+  }
+}
+
+' ---------------- Associations - Client (a gauche) ----------------
+Client -- UC1
+Client -- UC2
+Client -- UC3
+Client -- UC4
+Client -- UC5
+Client -- UC6
+Client -- UC7
+Client -- UC8
+Client -- UC9
+Client -- UC10
+Client -- UC11
+Client -- UC12
+Client -- UC13
+Client -- UC15
+Client -- UC20
+
+' ---------------- Associations - Administrateur (a droite) ----------------
+UC3 -- Admin
+UC4 -- Admin
+UC5 -- Admin
+UC6 -- Admin
+UC16 -- Admin
+UC17 -- Admin
+UC18 -- Admin
+
+' ---------------- Relations entre cas ----------------
+UC14 ..> UC13 : <<extend>>
+UC18 ..> UC19 : <<include>>
+UC5 ..> SRV1 : <<include>>
+UC15 ..> SRV2 : <<include>>
+
+note as N1
+  Tous les cas de l'espace client et de
+  l'administration nécessitent une connexion.
+end note
+
+legend right
+  <b>Légende</b>
+  Fond blanc, trait plein : EXISTANT (vérifié dans le code)
+  «conceptuel», fond gris, pointillé : CONCEPTUEL (non implémenté)
+endlegend
+
+@enduml

@@ -1,0 +1,257 @@
+@startuml 02_Diagramme_Classes_Domaine_Bancaire
+' =============================================================================
+'  Diagramme de classes du domaine bancaire (version simplifiee)
+'  Plateforme ATB Web - projet chedy-atb
+'  Version : 1.0 - 2026-11-24
+'  Sources : server/bankingSchema.js (tables PostgreSQL), server/bankingStore.js,
+'            server/loanAssistant.js, server/index.js (routes et roles)
+'
+'  Statuts (voir 02_Analyse_Classes_Relations.md) :
+'    - EXISTANT    : fond blanc, trait plein, sans stereotype
+'    - CONCEPTUEL  : <<conceptuel>>, fond gris, trait pointille
+'    - A CONFIRMER : <<a confirmer>>, fond jaune pale, trait pointille
+'  Les cles etrangeres SQL sont representees par les associations.
+' =============================================================================
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam classAttributeIconSize 0
+skinparam ArrowColor #333333
+skinparam ArrowFontSize 10
+skinparam nodesep 40
+skinparam ranksep 50
+skinparam class {
+  BorderColor #1F3A5F
+  BackgroundColor #FFFFFF
+  HeaderBackgroundColor #E8EEF5
+  StereotypeFontColor #555555
+}
+skinparam package {
+  BorderColor #1F3A5F
+  FontStyle bold
+}
+hide empty members
+
+' =============================================================================
+'  PACKAGE 1 - UTILISATEURS
+' =============================================================================
+package "Utilisateurs" {
+  abstract class Utilisateur {
+    - id : int
+    - email : String
+    - motDePasseHash : String
+    - nomComplet : String
+    - telephone : String
+    - ville : String
+    - dateCreation : DateTime
+    + seConnecter(email : String, motDePasse : String)
+    + seDeconnecter()
+    + modifierMotDePasse(actuel : String, nouveau : String)
+    + reinitialiserMotDePasse(email : String)
+  }
+
+  class Client {
+    + sInscrire()
+    + effectuerVirement()
+    + demanderOuvertureCompte()
+    + demanderActionCarte(action : String)
+    + deposerDemandeCredit()
+  }
+
+  class Administrateur {
+    + creerUtilisateur()
+    + modifierUtilisateur()
+    + supprimerUtilisateur()
+  }
+}
+
+' =============================================================================
+'  PACKAGE 2 - COMPTES ET CARTES
+' =============================================================================
+package "Comptes et cartes" {
+  class Compte {
+    - id : int
+    - typeCompte : String
+    - numero : String
+    - rib : String
+    - solde : Decimal
+    - devise : String
+    - statut : String
+  }
+
+  class Transaction {
+    - id : int
+    - type : String
+    - libelle : String
+    - description : String
+    - montant : Decimal
+    - date : DateTime
+  }
+
+  class Carte {
+    - id : int
+    - libelle : String
+    - numeroMasque : String
+    - expiration : String
+    - type : String
+    - statut : String
+  }
+}
+
+' =============================================================================
+'  PACKAGE 3 - DEMANDES ET VIREMENTS (soumises a validation)
+' =============================================================================
+package "Demandes et virements" {
+  abstract class Demande <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F {
+    - id : int
+    - statut : StatutDemande
+    - motifDecision : String
+    - dateDecision : DateTime
+    - dateCreation : DateTime
+    + approuver()
+    + refuser(motif : String)
+  }
+
+  class DemandeCarte {
+    - action : String
+    - motif : String
+  }
+
+  class DemandeOuvertureCompte {
+    - typeCarte : String
+    - profession : String
+    - revenuMensuel : Decimal
+    - adresse : String
+    - objet : String
+  }
+
+  class Virement {
+    - beneficiaireNom : String
+    - beneficiaireRib : String
+    - montant : Decimal
+    - motif : String
+  }
+
+  class Beneficiaire <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F {
+    - id : int
+    - nom : String
+    - rib : String
+  }
+
+  enum StatutDemande {
+    EN_ATTENTE
+    APPROUVEE
+    REFUSEE
+    EXECUTEE
+  }
+}
+
+' =============================================================================
+'  PACKAGE 4 - CREDITS
+' =============================================================================
+package "Crédits" {
+  class DemandeCredit {
+    - id : int
+    - produit : String
+    - montant : Decimal
+    - statut : String
+    - dateCreation : DateTime
+  }
+
+  class Credit <<à confirmer>> #FFF6D5;line.dashed;line:B8860B {
+    - id : int
+    - produit : String
+    - montant : Decimal
+    - restantDu : Decimal
+    - taux : Decimal
+    - statut : String
+    - prochaineEcheance : Date
+  }
+
+  class DocumentCredit <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F {
+    - id : int
+    - typeDocument : String
+    - nomFichier : String
+    - dateDepot : DateTime
+  }
+}
+
+' =============================================================================
+'  PACKAGE 5 - NOTIFICATIONS ET ASSISTANT IA
+' =============================================================================
+package "Notifications et assistant IA" {
+  class Notification {
+    - id : int
+    - titre : String
+    - message : String
+    - categorie : String
+    - lue : Boolean
+    - dateCreation : DateTime
+    + marquerCommeLue()
+  }
+
+  class AssistantIACredit <<service>> {
+    + repondre(message : String, historique : List) : Reponse
+  }
+}
+
+' =============================================================================
+'  RELATIONS
+' =============================================================================
+' --- Heritage ---
+Utilisateur <|-- Client
+Utilisateur <|-- Administrateur
+Demande <|-- DemandeCarte
+Demande <|-- DemandeOuvertureCompte
+Demande <|-- Virement
+
+' --- Compositions (suppression en cascade dans PostgreSQL) ---
+Client "1" *-- "1..*" Compte : possède >
+Compte "1" *-- "0..*" Transaction : enregistre >
+Compte "1" *-- "0..*" Carte : est associé à >
+Utilisateur "1" *-- "0..*" Notification : reçoit >
+Client "1" *-- "0..*" DemandeCredit : dépose >
+Client "1" *-- "0..*" Credit : détient >
+DemandeCredit "1" *-- "0..*" DocumentCredit : contient >
+
+' --- Associations ---
+Client "1" -- "0..*" Demande : soumet >
+Administrateur "0..1" -- "0..*" Demande : traite >
+DemandeCarte "0..*" --> "1" Carte : concerne >
+DemandeOuvertureCompte "0..1" --> "0..1" Compte : crée >
+Virement "0..*" --> "1" Compte : débite >
+Virement "1" --> "0..2" Transaction : génère >
+Client "1" -[#7F7F7F,dashed]- "0..*" Beneficiaire : enregistre >
+DemandeCredit "0..1" -[#7F7F7F,dashed]- "0..1" Credit : donne lieu à >
+
+' --- Dependance ---
+Client ..> AssistantIACredit : <<utilise>>
+
+' =============================================================================
+'  NOTES ET LEGENDE
+' =============================================================================
+note right of Virement
+  Débit (et crédit si le RIB
+  bénéficiaire est un compte ATB)
+  créés seulement après approbation.
+end note
+
+note bottom of Credit
+  Table <i>loans</i> lue par l'API,
+  mais aucun code ne crée de crédit :
+  processus d'octroi à confirmer.
+end note
+
+legend right
+  <b>Légende</b>
+  |= Représentation |= Statut |
+  | Fond blanc, trait plein | EXISTANT (table ou module dans le code) |
+  | «conceptuel», fond gris, pointillé | CONCEPTUEL (non implémenté) |
+  | «à confirmer», fond jaune, pointillé | À CONFIRMER (fonctionnement non vérifiable) |
+  | Lien gris pointillé | Association conceptuelle |
+  «service» : module sans table (loanAssistant.js)
+  Losange plein = composition (ON DELETE CASCADE)
+endlegend
+
+@enduml

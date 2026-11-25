@@ -1,0 +1,125 @@
+@startuml 12_Diagramme_Sequence_Sprint5_Partie2_Assistant_Prets
+' =============================================================================
+'  Diagramme de sequence - Sprint 5 (Partie 2) : Assistant prets
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Interroger l'assistant IA credits" (UC15 + include SRV2
+'    "Generer une reponse IA" dans 01b / UC-IA-01 a UC-IA-05 dans 01)
+'  Sources : client/src/pages/client/LoansPage.jsx, src/api/client.js
+'            (askLoanAssistant), server/index.js (POST /api/client/loan-assistant),
+'            server/loanAssistant.js (askLoanAssistant, callFreeLlm,
+'            localLoanReply, detectTopic)
+'
+'  Aucune base de donnees n'intervient : PostgreSQL n'est pas un participant.
+'  Aucune cle API ni secret : le code n'en utilise pas.
+'
+'  Convention (identique aux diagrammes 03 a 11) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+'    - note jaune                  : A CONFIRMER
+' =============================================================================
+
+title Séquence d'une question à l'assistant prêts — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "Assistant prêts\n(LoansPage.jsx)" as PAGE
+participant "API Express\n(index.js + loanAssistant.js)" as API
+participant "Fournisseur IA externe\n(OVH AI Endpoints)" as LLM
+
+' ---------------- 1. Ouverture de l'assistant ----------------
+U -> NAV : ouvrir « Prêts » (/client/prets)
+activate NAV
+NAV -> PAGE : afficher la page (offres, simulateur, demande, assistant)
+activate PAGE
+PAGE --> NAV : message d'accueil + questions suggérées
+NAV --> U : assistant affiché
+
+' ---------------- 2. Question du client ----------------
+U -> NAV : écrire une question ou cliquer une suggestion
+NAV -> PAGE : sendChat(texte)
+
+alt texte vide ou réponse déjà en cours
+  PAGE -> PAGE : ignorer (bouton « Envoyer » désactivé)
+else question valide
+  PAGE --> NAV : bulle du client + « Assistant écrit… » (saisie désactivée)
+  PAGE -> API : POST /api/client/loan-assistant\n{ message, history } (jeton Bearer)
+  activate API
+  API -> API : requireAuth
+
+  alt jeton refusé (401), erreur serveur (500) ou réseau
+    API --> PAGE : erreur
+    PAGE --> NAV : « Assistant indisponible. Réessayez ou choisissez une suggestion. »
+  else client authentifié
+    API -> API : askLoanAssistant() : prompt système (conseiller ATB, prêts uniquement,\nfrançais, 3 à 6 phrases, jamais d'acceptation promise) + 6 derniers messages
+
+    ' ---------------- 3. Appel au fournisseur IA (avec repli) ----------------
+    loop pour chaque modèle (Llama 3.3 70B, puis Mistral 7B), tant qu'aucune réponse
+      API -> LLM : POST /v1/chat/completions (fetch, sans clé,\ndélai max. 4,5 s, 280 jetons max.)
+      activate LLM
+      alt réponse 200 avec un texte
+        LLM --> API : réponse générée
+      else erreur HTTP, délai dépassé ou service indisponible
+        LLM --> API : échec → modèle suivant
+      end
+      deactivate LLM
+    end
+
+    alt une réponse IA a été obtenue
+      API -> API : suggestions de relance selon le sujet détecté
+      API --> PAGE : 200 { reply, source : "api", suggestions }
+    else les deux modèles ont échoué (mode secours)
+      API -> API : localLoanReply() : réponse prédéfinie par mots-clés (Sakan, Mounassib,\npersonnel, taux, documents, mensualité, démarche) ; sinon recentrage sur les prêts
+      API --> PAGE : 200 { reply, source : "local", suggestions }
+    end
+  end
+  deactivate API
+  PAGE --> NAV : réponse (étiquette « API » ou « Local ») + nouvelles suggestions
+  NAV --> U : réponse affichée
+end
+
+PAGE -[#7F7F7F]> API : <color:#7F7F7F>filtrer les questions hors sujet avant l'appel, limiter la longueur,</color>\n<color:#7F7F7F>enregistrer la conversation en base, gérer quotas et clé API «conceptuel»</color>
+
+deactivate PAGE
+deactivate NAV
+
+note right of PAGE
+  Historique gardé dans l'état React
+  uniquement (perdu au rechargement).
+  Aucun accès à PostgreSQL.
+end note
+
+note right of LLM #FFF6D5
+  <b>À confirmer :</b> les deux points
+  d'accès sont appelés sans clé API.
+  Leur fonctionnement réel n'est pas
+  vérifiable : s'ils refusent, toutes les
+  réponses viennent du mode « Local ».
+end note
+
+note over API, LLM
+  Réponses informatives uniquement :
+  l'assistant ne décide pas de l'octroi
+  d'un crédit.
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+  Note jaune : À CONFIRMER
+endlegend
+
+@enduml

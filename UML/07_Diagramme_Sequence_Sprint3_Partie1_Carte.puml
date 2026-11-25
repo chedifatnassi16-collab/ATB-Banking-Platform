@@ -1,0 +1,125 @@
+@startuml 07_Diagramme_Sequence_Sprint3_Partie1_Carte
+' =============================================================================
+'  Diagramme de sequence - Sprint 3 (Partie 1-B) : Carte bancaire
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Demander le blocage / deblocage de sa carte"
+'    (UC10 dans 01b / UC-CRT-01, UC-CRT-02 dans 01)
+'  Sources : client/src/pages/client/CardPage.jsx, src/api/client.js,
+'            server/index.js (GET /api/client/card, GET /api/client/requests,
+'            POST /api/client/card/requests), server/bankingStore.js
+'            (getCardByUser, getClientRequests, createCardRequest)
+'
+'  Convention (identique aux diagrammes 03 a 07) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+'    - note jaune                  : A CONFIRMER
+' =============================================================================
+
+title Séquence de consultation de la carte et de demande de blocage / déblocage — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "Carte\n(CardPage.jsx)" as PAGE
+participant "API Express\n(index.js + bankingStore.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+' ---------------- 1. Consultation de la carte ----------------
+U -> NAV : ouvrir « Ma carte » (/client/carte)
+activate NAV
+NAV -> PAGE : afficher la page Carte
+activate PAGE
+PAGE --> NAV : « Chargement… »
+PAGE -> API : GET /api/client/card + GET /api/client/requests\n(Promise.all, jeton Bearer)
+activate API
+API -> API : requireAuth (+ requireClient pour /requests)
+API -> DB : carte du compte actif (sinon 1re carte du client)\n+ demandes de carte du client
+activate DB
+DB --> API : carte + demandes
+deactivate DB
+API --> PAGE : 200 { carte } + { card_requests }
+deactivate API
+
+alt carte trouvée
+  PAGE --> NAV : libellé, n° masqué, expiration, type, statut (Active / Bloquée)\n+ demandes concernant la carte (statut, motif de décision)
+  NAV --> U : carte affichée
+else aucune carte ou erreur
+  PAGE --> NAV : reste sur « Chargement… » (aucun message)
+  PAGE -[#7F7F7F]> NAV : <color:#7F7F7F>« Aucune carte » / message d'erreur «conceptuel»</color>
+end
+
+' ---------------- 2. Demande de blocage / déblocage ----------------
+alt une demande est déjà en attente
+  PAGE --> NAV : badge « Demande de blocage / déblocage en attente » (pas de bouton)
+else aucune demande en attente
+  U -> NAV : cliquer « Demander le blocage » (ou « le déblocage » si carte bloquée)
+  NAV -> PAGE : ouvrir la fenêtre de confirmation
+  PAGE --> NAV : champ « motif » (facultatif)
+  U -> NAV : saisir le motif, confirmer
+  NAV -> PAGE : onSubmitRequest()
+  PAGE -> API : POST /api/client/card/requests { action, reason }
+  activate API
+  API -> API : requireAuth + requireClient,\naction = block ou unblock
+
+  group Transaction PostgreSQL (BEGIN ... COMMIT, ROLLBACK si erreur)
+    API -> DB : SELECT carte ... FOR UPDATE\n+ demande en attente pour cette carte ?
+    activate DB
+    DB --> API : carte, demande existante
+    alt action invalide, carte introuvable, statut déjà atteint ou demande déjà en attente
+      API --> PAGE : 400 / 404 / 409 { error }
+      PAGE --> NAV : message d'erreur du serveur
+    else demande acceptée
+      API -> DB : INSERT INTO card_requests (statut en_attente)
+      API -> DB : INSERT INTO notifications (client + administrateurs)
+      DB --> API : COMMIT
+      API --> PAGE : 201 Created
+      PAGE --> NAV : « Votre demande a été envoyée à l'administration... »
+      PAGE -> API : recharger carte + demandes
+      API --> PAGE : demande « en attente »
+      PAGE --> NAV : badge « Demande en attente »
+    end
+    deactivate DB
+  end
+  deactivate API
+  NAV --> U : résultat affiché
+end
+
+ref over PAGE, DB
+  Décision de l'administrateur (traitée dans l'espace Admin) :
+  approuver → statut de la carte modifié (bloquée / active) ; refuser (motif facultatif).
+  Le client est notifié et voit le nouveau statut au prochain chargement de la page.
+end ref
+
+U -[#7F7F7F]> NAV : <color:#7F7F7F>demander une nouvelle carte «conceptuel»</color>
+
+deactivate PAGE
+deactivate NAV
+
+note right of PAGE #FFF6D5
+  <b>À confirmer :</b> plafond 2 000 TND,
+  paiement en ligne et sans contact
+  « activés » sont des valeurs fixes
+  dans le code, pas des données en base.
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+  Note jaune : À CONFIRMER
+endlegend
+
+@enduml

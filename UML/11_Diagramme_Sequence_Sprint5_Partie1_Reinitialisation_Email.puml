@@ -1,0 +1,148 @@
+@startuml 11_Diagramme_Sequence_Sprint5_Partie1_Reinitialisation_Email
+' =============================================================================
+'  Diagramme de sequence - Sprint 5 (Partie 1) : Reinitialisation par e-mail
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Recuperer son mot de passe" (UC5 + include SRV1
+'    "Envoyer un e-mail" dans 01b / UC-AUT-04 dans 01)
+'  Sources : client/src/pages/ForgotPassword.jsx, Login.jsx, EspaceBancaire.jsx,
+'            src/pages/client/ProfilePage.jsx, src/api/client.js,
+'            server/index.js (POST /api/auth/forgot-password,
+'            POST /api/auth/change-password), server/bankingStore.js
+'            (createPasswordReset, updatePassword), server/mail.js, server/auth.js
+'
+'  Mecanisme REEL : mot de passe TEMPORAIRE envoye par e-mail (pas de lien a
+'  jeton). Aucun mot de passe, jeton ni adresse reels dans ce diagramme.
+'
+'  Convention (identique aux diagrammes 03 a 10) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+'    - note jaune                  : A CONFIRMER
+' =============================================================================
+
+title Séquence de réinitialisation du mot de passe par e-mail — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Utilisateur\n(client / admin)" as U
+participant "Navigateur" as NAV
+participant "Mot de passe oublié\n(ForgotPassword.jsx)" as PAGE
+participant "API Express\n(index.js + bankingStore.js)" as API
+participant "Service e-mail\n(mail.js + Nodemailer)" as MAIL
+database "PostgreSQL\n(atb_bank)" as DB
+
+== 1. Demande d'un nouveau mot de passe ==
+
+U -> NAV : cliquer « Mot de passe oublié ? » (page de connexion)
+activate NAV
+NAV -> PAGE : afficher /forgot-password
+activate PAGE
+PAGE --> NAV : formulaire (e-mail)
+U -> NAV : saisir l'e-mail, cliquer « Envoyer le nouveau mot de passe »
+NAV -> NAV : contrôle HTML5 (required, type="email")
+
+alt e-mail vide ou mal formé
+  NAV --> U : message du navigateur, envoi bloqué
+else e-mail bien formé
+  PAGE -> API : POST /api/auth/forgot-password { email }
+  activate API
+  API -> API : e-mail présent ? (sinon 400 « Email requis. »)
+  API -> DB : SELECT * FROM users WHERE LOWER(email) = LOWER($1)
+  activate DB
+  DB --> API : utilisateur ou aucun
+  deactivate DB
+
+  alt e-mail inconnu
+    API --> PAGE : 200 « Si ce compte existe, un email de réinitialisation a été envoyé. »
+  else e-mail connu
+    API -> API : générer un mot de passe temporaire « ATB-XXXXXX-26 » (Math.random)\n+ jeton gardé en mémoire 30 min (jamais envoyé)
+    API -> DB : UPDATE users SET password_hash = scrypt(mot de passe temporaire)
+    activate DB
+    DB --> API : OK (l'ancien mot de passe ne fonctionne plus)
+    deactivate DB
+    API -> MAIL : sendPasswordResetEmail(destinataire, nom,\nmot de passe temporaire, lien vers /login)
+    activate MAIL
+    MAIL -> MAIL : transport : SMTP Gmail si configuré,\nsinon boîte de test Ethereal
+
+    alt envoi réussi
+      MAIL --> API : messageId, mode, previewUrl (Ethereal)
+      API --> PAGE : 200 { message, email, previewUrl, mode,\ndemoTempPassword }
+    else échec de l'envoi (SMTP)
+      MAIL --> API : erreur
+      API --> PAGE : 500 { error } (mot de passe déjà remplacé)
+    end
+    deactivate MAIL
+  end
+  deactivate API
+
+  alt réponse 200
+    PAGE --> NAV : message + mot de passe temporaire affiché (démo)\n+ lien « Ouvrir l'email envoyé (aperçu) »
+  else erreur serveur ou réseau
+    PAGE --> NAV : message du serveur ou « Impossible d'envoyer l'email. »
+  end
+  NAV --> U : résultat affiché
+end
+deactivate PAGE
+
+== 2. Connexion avec le mot de passe temporaire ==
+
+U -> NAV : se connecter avec le mot de passe temporaire
+ref over NAV, DB
+  Connexion (diagramme 05), puis redirection selon le rôle (diagramme 09)
+end ref
+
+opt client : changer son mot de passe (page Profil)
+  U -> NAV : mot de passe actuel + nouveau mot de passe
+  NAV -> API : POST /api/auth/change-password (requireAuth)
+  activate API
+  API -> DB : lire password_hash, vérifier le mot de passe actuel (scrypt)
+  activate DB
+  alt mot de passe actuel incorrect ou nouveau < 6 caractères
+    API --> NAV : 400 { error }
+  else valide
+    API -> DB : UPDATE users SET password_hash = scrypt(nouveau)
+    API --> NAV : 200 { success }
+  end
+  deactivate DB
+  deactivate API
+  NAV --> U : confirmation ou erreur
+end
+
+U -[#7F7F7F]> NAV : <color:#7F7F7F>lien à usage unique (jeton aléatoire sécurisé, empreinte en base, expiration),</color>\n<color:#7F7F7F>saisie + confirmation du nouveau mot de passe, limitation des demandes «conceptuel»</color>
+
+deactivate NAV
+
+note right of API #FFF6D5
+  <b>À confirmer :</b> la route
+  POST /api/auth/reset-password et son
+  jeton en mémoire existent, mais le jeton
+  n'est jamais transmis et aucun écran
+  ne l'utilise (code inutilisé ?).
+end note
+
+note right of MAIL #FFF6D5
+  <b>À confirmer :</b> sans SMTP_USER /
+  SMTP_PASS, l'e-mail part vers Ethereal
+  (boîte de test) : il n'est pas remis
+  au vrai destinataire.
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+  Note jaune : À CONFIRMER
+endlegend
+
+@enduml

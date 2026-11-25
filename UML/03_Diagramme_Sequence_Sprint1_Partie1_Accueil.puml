@@ -1,0 +1,107 @@
+@startuml 03_Diagramme_Sequence_Sprint1_Partie1_Accueil
+' =============================================================================
+'  Diagramme de sequence - Sprint 1 (Partie 1) : Chargement de la page d'accueil
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Consulter les informations publiques"
+'    (UC1 dans 01b / UC-PUB-01 dans 01)
+'  Sources : client/index.html, src/main.jsx, src/App.jsx, src/pages/Home.jsx,
+'            src/api/client.js, vite.config.js, server/index.js, server/db.js
+'
+'  Convention :
+'    - message noir           : EXISTANT (present dans le code)
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+'    - note jaune             : A CONFIRMER
+' =============================================================================
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "Serveur frontend\n(Vite :5173)" as VITE
+participant "App React\n(App.jsx + Routeur)" as APP
+participant "Home\n(pages/Home.jsx)" as HOME
+participant "API Express\n(index.js + db.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+' ---------------- 1. Chargement de l'application ----------------
+U -> NAV : ouvrir ATB Web (URL "/")
+activate NAV
+NAV -> VITE : GET /
+activate VITE
+VITE --> NAV : index.html + main.jsx + CSS
+deactivate VITE
+
+note right of VITE #FFF6D5
+  <b>À confirmer :</b> seul le serveur de
+  développement Vite est configuré.
+  L'hébergement en production n'est
+  pas défini dans le projet.
+end note
+
+NAV -> APP : main.jsx : createRoot().render(App)
+activate APP
+APP -> APP : AuthProvider + BrowserRouter
+APP -> APP : Routes : "/" → PublicLayout
+APP -> HOME : afficher Navbar + Home + Footer
+activate HOME
+HOME --> NAV : premier rendu (valeurs par défaut :\n108+ agences, 1 600+ collaborateurs)
+NAV --> U : page d'accueil affichée
+
+note over APP
+  Si un jeton "atb_token" existe, AuthProvider appelle
+  aussi GET /api/auth/me en parallèle (sans effet
+  sur le contenu de la page d'accueil).
+end note
+
+' ---------------- 2. Chargement des statistiques ----------------
+HOME -[#7F7F7F]> HOME : <color:#7F7F7F>afficher un indicateur de chargement «conceptuel»</color>
+
+HOME -> API : useEffect → fetchStats()\nGET /api/stats (via proxy Vite)
+activate API
+API -> API : getFinancialStats()
+
+alt PostgreSQL connecté et USE_FALLBACK = false
+  API -> DB : SELECT * FROM financial_stats ORDER BY year
+  activate DB
+  DB --> API : statistiques par année
+  deactivate DB
+else mode données locales
+  API -> API : lire financialStats (data/fallback.js)
+end
+
+' ---------------- 3. Réponse et mise à jour de l'interface ----------------
+alt succès
+  API --> HOME : 200 OK [ statistiques ]
+  HOME -> HOME : setLatest(dernière année)
+  HOME --> NAV : nouveau rendu (agences, collaborateurs)
+  NAV --> U : page d'accueil mise à jour
+else erreur 500 ou backend injoignable
+  API --> HOME : erreur
+  HOME -> HOME : catch : erreur ignorée,\nvaleurs par défaut conservées
+  HOME -[#7F7F7F]> NAV : <color:#7F7F7F>afficher un message d'erreur + « Réessayer » «conceptuel»</color>
+end
+deactivate API
+deactivate HOME
+deactivate APP
+deactivate NAV
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+  Note jaune : À CONFIRMER
+endlegend
+
+@enduml

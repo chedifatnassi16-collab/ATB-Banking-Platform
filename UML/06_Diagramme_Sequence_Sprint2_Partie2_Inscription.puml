@@ -1,0 +1,134 @@
+@startuml 06_Diagramme_Sequence_Sprint2_Partie2_Inscription
+' =============================================================================
+'  Diagramme de sequence - Sprint 2 (Partie 2-A) : Inscription
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "S'inscrire" (UC2 dans 01b / UC-AUT-01 dans 01)
+'  Sources : client/src/pages/EspaceBancaire.jsx (onglet Inscription),
+'            src/context/AuthContext.jsx (register), src/api/client.js,
+'            server/index.js (POST /api/auth/register),
+'            server/bankingStore.js (registerClient, issueSession),
+'            server/auth.js (hashPassword, createToken), server/db.js
+'
+'  Convention (identique aux diagrammes 03 a 05) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+'    - note jaune                  : A CONFIRMER
+' =============================================================================
+
+title Séquence d'inscription d'un client — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "Page d'inscription\n(EspaceBancaire.jsx)" as PAGE
+participant "AuthContext\n(AuthContext.jsx)" as CTX
+participant "API Express\n(index.js + bankingStore.js)" as API
+participant "auth.js\n(scrypt + jeton)" as AUTH
+database "PostgreSQL\n(atb_bank)" as DB
+
+' ---------------- 1. Affichage du formulaire ----------------
+U -> NAV : ouvrir l'onglet « Inscription »\n(/espace-bancaire?tab=register)
+activate NAV
+NAV -> PAGE : routeur React : afficher le formulaire
+activate PAGE
+PAGE --> NAV : nom complet, e-mail, mot de passe, téléphone, ville,\ntype de compte, n° de carte, expiration (MM/AA), type de carte
+NAV --> U : formulaire affiché
+
+' ---------------- 2. Saisie et contrôle navigateur ----------------
+U -> NAV : remplir le formulaire, cliquer « Créer mon compte ATB »
+NAV -> NAV : contrôle HTML5 (required, type="email",\nmot de passe : 6 caractères minimum)
+
+alt champ obligatoire vide, e-mail mal formé ou mot de passe trop court
+  NAV --> U : message du navigateur, envoi bloqué
+else formulaire valide
+  NAV -> PAGE : onRegister()
+  PAGE -> CTX : register(formulaire)
+  activate CTX
+
+  ' ---------------- 3. Contrôles côté serveur ----------------
+  CTX -> API : POST /api/auth/register { formulaire }
+  activate API
+  API -> API : registerClient() : champs requis, mot de passe >= 6,\ncarte >= 12 chiffres, expiration au format MM/AA
+  API -> DB : SELECT * FROM users WHERE LOWER(email) = LOWER($1)
+  activate DB
+  DB --> API : utilisateur existant ou aucun
+  deactivate DB
+  API -[#7F7F7F]> API : <color:#7F7F7F>vérifier l'identité (CIN, pièce d'identité) «conceptuel»</color>
+
+  alt donnée invalide ou e-mail déjà utilisé
+    API --> CTX : 400 { error } (ex. « Cet email est déjà utilisé. »)
+    CTX --> PAGE : erreur
+    PAGE --> NAV : message d'erreur du serveur
+    NAV --> U : erreur affichée
+
+  else erreur base de données ou backend injoignable
+    API --> CTX : erreur (code 400 par défaut) ou pas de réponse
+    CTX --> PAGE : erreur
+    PAGE --> NAV : message d'erreur ou « Inscription impossible. »
+    NAV --> U : erreur affichée
+
+  else données valides
+    API -> AUTH : hashPassword(motDePasse)
+    activate AUTH
+    AUTH --> API : password_hash (scrypt + sel)
+    deactivate AUTH
+
+    group Transaction PostgreSQL (BEGIN ... COMMIT, ROLLBACK en cas d'erreur)
+      API -> DB : INSERT INTO users (rôle client, password_hash)
+      activate DB
+      API -> DB : INSERT INTO accounts\n(numéro et RIB uniques générés, solde 100 TND)
+      API -> DB : INSERT INTO cards\n(numéro masqué ****1234, statut active)
+      API -> DB : INSERT INTO notifications (« Bienvenue à ATB »)
+      DB --> API : COMMIT
+      deactivate DB
+    end
+
+    API -> AUTH : createToken(uid, client, compte, version)
+    activate AUTH
+    AUTH --> API : jeton signé HMAC-SHA256 (8 h)
+    deactivate AUTH
+    API --> CTX : 201 Created { token, user }
+
+    ' ---------------- 4. Connexion automatique et redirection ----------------
+    CTX -> NAV : localStorage.setItem("atb_token", jeton)
+    CTX -> CTX : setToken(), setUser()
+    CTX --> PAGE : user
+    PAGE -> NAV : navigate("/client")
+    NAV --> U : espace client (déjà connecté)
+    API -[#7F7F7F]> API : <color:#7F7F7F>envoyer un e-mail de confirmation de l'adresse «conceptuel»</color>
+  end
+  deactivate API
+  deactivate CTX
+end
+
+deactivate PAGE
+deactivate NAV
+
+note right of DB #FFF6D5
+  <b>À confirmer :</b> le numéro de carte
+  saisi n'est vérifié auprès d'aucun
+  système de cartes (seuls les 4 derniers
+  chiffres sont conservés).
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+  Note jaune : À CONFIRMER
+endlegend
+
+@enduml

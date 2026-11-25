@@ -1,0 +1,154 @@
+@startuml 08_Diagramme_Sequence_Sprint3_Partie2_Virement
+' =============================================================================
+'  Diagramme de sequence - Sprint 3 (Partie 2) : Virement
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Effectuer un virement" (UC11 dans 01b / UC-VIR-01 dans 01)
+'                      + "Traiter les demandes" (UC18 dans 01b / UC-ADM-10 dans 01)
+'  Sources : client/src/pages/client/TransfersPage.jsx, src/api/client.js,
+'            server/index.js (POST /api/client/transfer,
+'            POST /api/admin/requests/:type/:id/decision),
+'            server/bankingStore.js (createTransfer, decideTransferRequest),
+'            server/db.js (withTransaction)
+'
+'  Convention (identique aux diagrammes 03 a 07) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+'    - note jaune                  : A CONFIRMER
+' =============================================================================
+
+title Séquence d'un virement : demande du client puis validation par l'administrateur — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "Virements\n(TransfersPage.jsx)" as PAGE
+participant "API Express\n(index.js + bankingStore.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+actor "Administrateur" as ADM
+
+== Phase 1 : le client soumet une demande de virement (aucun débit) ==
+
+U -> NAV : ouvrir « Virements » (/client/virements)
+activate NAV
+NAV -> PAGE : afficher la page
+activate PAGE
+PAGE -> API : overview + transactions + demandes (Promise.all, jeton Bearer)
+activate API
+API -> API : requireAuth (+ requireClient)
+API -> DB : comptes, opérations, demandes de virement
+activate DB
+DB --> API : données
+deactivate DB
+API --> PAGE : 200
+deactivate API
+PAGE --> NAV : formulaire (compte source, bénéficiaire, RIB, montant, motif),\nsolde disponible, mes demandes, historique des virements
+NAV --> U : page affichée
+
+U -> NAV : remplir le formulaire, cliquer « Vérifier et confirmer »
+NAV -> NAV : contrôle HTML5 (champs requis, RIB « TN » + 10 à 24 chiffres,\nmontant >= 0,001)
+NAV -> PAGE : onReview()
+PAGE -> PAGE : compte source choisi, montant > 0,\nmontant <= solde - virements en attente
+
+alt champ invalide, montant invalide ou solde disponible insuffisant
+  PAGE --> NAV : message d'erreur sous le formulaire
+  NAV --> U : erreur affichée
+else formulaire valide
+  PAGE --> NAV : fenêtre « Confirmer le virement » (récapitulatif)
+  U -> NAV : cliquer « Confirmer la demande »
+  NAV -> PAGE : onConfirm()
+  PAGE -> API : POST /api/client/transfer\n{ source_account_id, beneficiary_name, beneficiary_rib, amount, motif }
+  activate API
+  API -> API : requireAuth + requireClient ; nom >= 2 caractères, RIB TN...,\nmontant > 0, 3 décimales max, <= 1 000 000 TND
+
+  group Transaction PostgreSQL (BEGIN ... COMMIT, ROLLBACK si erreur)
+    API -> DB : SELECT compte source WHERE id ET user_id = client FOR UPDATE\n+ SUM(virements en attente sur ce compte)
+    activate DB
+    DB --> API : compte source, total en attente
+    alt donnée invalide, compte d'un autre client (403), compte inactif,\nRIB identique au compte source ou solde disponible insuffisant
+      API --> PAGE : 400 / 403 { error }
+      PAGE --> NAV : message d'erreur du serveur
+    else demande valide
+      API -> DB : INSERT INTO transfer_requests (statut en_attente)
+      API -> DB : INSERT INTO notifications (client + administrateurs)
+      DB --> API : COMMIT
+      API --> PAGE : 201 Created
+      PAGE --> NAV : « Virement enregistré : en attente de validation.\nAucun montant n'est débité avant approbation. »
+      PAGE -> API : recharger les données (load)
+      API --> PAGE : demande « en attente »
+    end
+    deactivate DB
+  end
+  deactivate API
+  NAV --> U : résultat affiché
+end
+
+== Phase 2 : l'administrateur valide ou refuse (exécution réelle) ==
+
+ADM -> API : POST /api/admin/requests/transfer/:id/decision\n{ decision, reason } (depuis la page Demandes admin)
+activate API
+API -> API : requireAuth + requireAdmin
+
+group Transaction PostgreSQL (BEGIN ... COMMIT, ROLLBACK si erreur)
+  API -> DB : SELECT demande ... FOR UPDATE\n(si déjà traitée → 409, pas de double traitement)
+  activate DB
+  DB --> API : demande en attente
+
+  alt refus
+    API -> DB : UPDATE transfer_requests → refusee (motif facultatif)
+    API -> DB : INSERT INTO notifications (client : « Virement refusé »)
+  else approbation
+    API -> DB : rechercher le RIB bénéficiaire parmi les comptes ATB,\nverrouiller les comptes dans un ordre fixe
+    DB --> API : compte source (+ compte bénéficiaire s'il est interne)
+    API -> API : revérifier : compte du client, actif, différent du bénéficiaire,\nsolde suffisant (sinon 409, la demande reste en attente)
+    API -> DB : UPDATE accounts : solde source - montant\n+ INSERT transaction « virement_envoye »
+    opt RIB bénéficiaire = compte ATB (même client ou autre client)
+      API -> DB : UPDATE accounts : solde bénéficiaire + montant\n+ INSERT transaction « virement_recu » + notification
+    end
+    API -> DB : UPDATE transfer_requests → executee (+ id des transactions)
+    API -> DB : INSERT INTO notifications (client : « Virement exécuté »)
+  end
+  DB --> API : COMMIT
+  deactivate DB
+end
+API --> ADM : 200 { demande mise à jour }
+deactivate API
+
+API -[#7F7F7F]> API : <color:#7F7F7F>frais, plafond journalier, confirmation par code (OTP) «conceptuel»</color>
+
+deactivate PAGE
+deactivate NAV
+
+note right of DB #FFF6D5
+  <b>À confirmer :</b> si le RIB n'est pas un
+  compte ATB, le compte source est débité
+  mais aucun envoi vers une autre banque
+  n'existe (pas de système interbancaire).
+end note
+
+note left of PAGE
+  Le client voit le résultat au prochain
+  chargement : statut de la demande et
+  notification (« Suivre ses demandes »).
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+  Note jaune : À CONFIRMER
+endlegend
+
+@enduml
