@@ -1,0 +1,163 @@
+@startuml 09_Diagramme_Sequence_Sprint4_Partie1_Acces_Administrateur
+' =============================================================================
+'  Diagramme de sequence - Sprint 4 (Partie 1) : Acces administrateur
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Se connecter" (UC3) + "Consulter le tableau de bord et
+'    les statistiques" (UC16) dans 01b / UC-AUT-02 + UC-ADM-01 dans 01
+'  Sources : client/src/pages/Login.jsx et EspaceBancaire.jsx,
+'            src/context/AuthContext.jsx, src/layouts/AdminLayout.jsx,
+'            src/pages/admin/AdminHome.jsx, src/api/client.js,
+'            server/index.js (requireAuth, requireAdmin, /api/auth/*,
+'            /api/admin/overview, /api/admin/requests/counts),
+'            server/bankingStore.js, server/auth.js
+'
+'  Convention (identique aux diagrammes 03 a 08) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+'    - note jaune                  : A CONFIRMER
+' =============================================================================
+
+title Séquence d'accès à l'espace administrateur — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Administrateur" as ADM
+participant "Navigateur" as NAV
+participant "Page de connexion\n(Login.jsx + AuthContext)" as PAGE
+participant "AdminLayout\n(garde + menu)" as LAY
+participant "Tableau de bord\n(AdminHome.jsx)" as DASH
+participant "API Express\n(index.js + bankingStore.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+== 1. Connexion : même page et même route que les clients ==
+
+ADM -> NAV : ouvrir la page de connexion (/login ou /espace-bancaire)
+activate NAV
+NAV -> PAGE : afficher le formulaire
+activate PAGE
+PAGE --> NAV : formulaire (e-mail, mot de passe)
+ADM -> NAV : saisir les identifiants, cliquer « Se connecter »
+NAV -> NAV : contrôle HTML5 (required, type="email")
+
+alt champ vide ou e-mail mal formé
+  NAV --> ADM : message du navigateur, envoi bloqué
+else formulaire valide
+  PAGE -> API : POST /api/auth/login { email, motDePasse }
+  activate API
+  API -> DB : SELECT * FROM users WHERE LOWER(email) = LOWER($1)
+  activate DB
+  DB --> API : utilisateur (password_hash, role) ou aucun
+  deactivate DB
+  API -> API : verifyPassword (scrypt, temps constant)
+
+  alt utilisateur inexistant ou mot de passe incorrect
+    API --> PAGE : 401 « Email ou mot de passe incorrect. »
+    PAGE --> NAV : « Identifiants incorrects. »
+  else erreur serveur ou backend injoignable
+    API --> PAGE : erreur (code 400 par défaut) ou pas de réponse
+    PAGE --> NAV : « Identifiants incorrects. » (même message)
+  else identifiants valides
+    API -> API : rôle lu dans users.role ; pas de compte actif pour un admin ;\ncreateToken(uid, rôle, null, version) → jeton HMAC-SHA256 (8 h)
+    API --> PAGE : 200 { token, user }
+    PAGE -> NAV : localStorage.setItem("atb_token", jeton)
+    alt user.role = "admin"
+      PAGE -> NAV : navigate("/admin")
+    else user.role = "client"
+      PAGE -> NAV : navigate("/client") (espace client, aucun accès admin)
+    end
+  end
+  deactivate API
+end
+deactivate PAGE
+
+== 2. Garde de l'espace administrateur (côté React) ==
+
+NAV -> LAY : route /admin
+activate LAY
+LAY -> LAY : lire user (AuthContext)
+
+alt aucun utilisateur (pas de jeton, ou jeton expiré / invalide au rechargement)
+  LAY -> NAV : redirection vers /login
+else rôle client
+  LAY -> NAV : redirection vers /client
+else rôle admin
+  LAY --> NAV : menu « Espace Admin » + nom : Vue d'ensemble, Demandes,\nUtilisateurs, Règles d'association, Graphiques
+
+  ' ---------------- 3. Chargement du tableau de bord (contrôle côté serveur) ----------------
+
+  LAY -> DASH : afficher la vue d'ensemble
+  activate DASH
+  DASH --> NAV : « Chargement admin… »
+  DASH -> API : GET /api/admin/overview (jeton Bearer)
+  activate API
+  API -> API : requireAuth (signature, expiration, token_version)\n+ requireAdmin (role = admin)
+
+  alt jeton invalide ou expiré (401), jeton d'un client (403 « Accès administrateur requis. »)
+    API --> DASH : erreur
+    DASH --> NAV : reste sur « Chargement admin… » (erreur non gérée)
+    DASH -[#7F7F7F]> NAV : <color:#7F7F7F>message d'erreur + retour à /login «conceptuel»</color>
+  else administrateur authentifié
+    API -> DB : utilisateurs, nombre de comptes et d'opérations, total des soldes,\ndemandes de prêt, demandes en attente
+    activate DB
+    DB --> API : résultats
+    deactivate DB
+    API --> DASH : 200 { clients_count, total_deposits, transactions_count,\nassociation_rules, activity_by_type, ... }
+    DASH --> NAV : indicateurs (clients, dépôts gérés, opérations, règles),\ngraphique d'activité, règles utiles (Lift > 1)
+    NAV --> ADM : tableau de bord affiché
+  end
+  deactivate API
+  deactivate DASH
+
+  loop toutes les 30 s et à chaque changement de page
+    LAY -> API : GET /api/admin/requests/counts (requireAuth + requireAdmin)
+    activate API
+    API -> DB : COUNT des demandes en attente (cartes, comptes, virements)
+    activate DB
+    DB --> API : compteurs
+    deactivate DB
+    API --> LAY : { total }
+    deactivate API
+    LAY --> NAV : badge du menu « Demandes »
+  end
+
+  opt l'administrateur se déconnecte
+    ADM -> NAV : cliquer « Déconnexion »
+    NAV -> LAY : logout()
+    LAY -> API : POST /api/auth/logout (token_version + 1 : jeton invalidé)
+    LAY -> NAV : supprimer "atb_token", redirection vers /login
+  end
+end
+deactivate LAY
+
+API -[#7F7F7F]> API : <color:#7F7F7F>statut actif / bloqué de l'admin, permissions fines,</color>\n<color:#7F7F7F>journal d'audit, double authentification «conceptuel»</color>
+
+deactivate NAV
+
+note right of DB #FFF6D5
+  <b>À confirmer :</b> « activité par type »
+  et les règles d'association sont des
+  données de démonstration fixes
+  (data/banking.js), pas des calculs
+  sur la base.
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+  Note jaune : À CONFIRMER
+endlegend
+
+@enduml

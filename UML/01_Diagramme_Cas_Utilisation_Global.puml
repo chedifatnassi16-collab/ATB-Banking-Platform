@@ -1,0 +1,248 @@
+@startuml 01_Diagramme_Cas_Utilisation_Global
+' =============================================================================
+'  Diagramme de cas d'utilisation global - Plateforme Bancaire ATB (Web + Mobile)
+'  Projet  : chedy-atb (PFE)
+'  Version : 1.0 - 2026-11-24
+'  Source  : analyse du code (client React / server Express / PostgreSQL)
+'
+'  Convention de statut (voir 01_Analyse_Acteurs_Fonctionnalites.md) :
+'    - EXISTANT    : cas d'utilisation sans stereotype, fond blanc, trait plein
+'    - CONCEPTUEL  : stereotype <<conceptuel>>, fond gris, trait pointille
+'    - A CONFIRMER : stereotype <<a confirmer>>, fond jaune pale, trait pointille
+'
+'  Les identifiants UC-xxx-nn servent de cle de tracabilite vers les futurs
+'  diagrammes (classes, sequences, activites, composants, deploiement).
+' =============================================================================
+
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam ArrowColor #333333
+skinparam ArrowFontSize 10
+skinparam ArrowFontColor #333333
+skinparam nodesep 12
+skinparam ranksep 70
+
+skinparam actor {
+  BorderColor #1F3A5F
+  BackgroundColor #FFFFFF
+  FontStyle bold
+}
+
+skinparam usecase {
+  BackgroundColor #FFFFFF
+  BorderColor #1F3A5F
+  BorderThickness 1.2
+  StereotypeFontColor #555555
+  StereotypeFontSize 10
+}
+
+skinparam rectangle {
+  BorderColor #1F3A5F
+  FontStyle bold
+  FontSize 13
+}
+
+' -----------------------------------------------------------------------------
+'  ACTEURS PRINCIPAUX (a gauche)
+' -----------------------------------------------------------------------------
+actor "Visiteur" as Visiteur
+actor "Utilisateur\nauthentifié" as Utilisateur
+actor "Client" as Client
+actor "Administrateur" as Admin
+
+' -----------------------------------------------------------------------------
+'  SYSTEME
+' -----------------------------------------------------------------------------
+rectangle "Plateforme Bancaire ATB" as SYS {
+
+  rectangle "Module 1 - Accès public & Authentification" as M_AUTH {
+    usecase "<size:9>UC-PUB-01</size>\nConsulter les informations\npubliques" as PUB01
+    usecase "<size:9>UC-PUB-02</size>\nEnvoyer un message\nde contact" as PUB02
+    usecase "<size:9>UC-AUT-01</size>\nS'inscrire" as AUT01
+    usecase "<size:9>UC-AUT-02</size>\nSe connecter" as AUT02
+    usecase "<size:9>UC-AUT-03</size>\nSe déconnecter" as AUT03
+    usecase "<size:9>UC-AUT-04</size>\nRécupérer son\nmot de passe" as AUT04
+    usecase "<size:9>UC-AUT-05</size>\nConsulter ses\nnotifications" as AUT05
+    usecase "<size:9>UC-AUT-06</size>\nMarquer les notifications\ncomme lues" as AUT06
+  }
+
+  rectangle "Module 2 - Profil" as M_PRF {
+    usecase "<size:9>UC-PRF-01</size>\nConsulter son profil" as PRF01
+    usecase "<size:9>UC-PRF-02</size>\nModifier son\nmot de passe" as PRF02
+    usecase "<size:9>UC-PRF-03</size>\nModifier ses\ncoordonnées" as PRF03 <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F
+  }
+
+  rectangle "Module 3 - Comptes bancaires" as M_CPT {
+    usecase "<size:9>UC-CPT-01</size>\nConsulter ses\ncomptes bancaires" as CPT01
+    usecase "<size:9>UC-CPT-02</size>\nChanger de\ncompte actif" as CPT02
+    usecase "<size:9>UC-CPT-03</size>\nConsulter le détail\nd'un compte (solde, RIB)" as CPT03
+    usecase "<size:9>UC-CPT-04</size>\nConsulter l'historique\ndes opérations" as CPT04
+    usecase "<size:9>UC-CPT-05</size>\nDemander l'ouverture\nd'un compte courant" as CPT05
+    usecase "<size:9>UC-CPT-06</size>\nVérifier l'éligibilité\nà l'ouverture" as CPT06
+    usecase "<size:9>UC-CPT-07</size>\nDemander l'ouverture\nd'un compte épargne" as CPT07 <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F
+    usecase "<size:9>UC-CPT-08</size>\nSuivre ses demandes" as CPT08
+  }
+
+  rectangle "Module 4 - Cartes bancaires" as M_CRT {
+    usecase "<size:9>UC-CRT-01</size>\nConsulter ses cartes" as CRT01
+    usecase "<size:9>UC-CRT-02</size>\nDemander le blocage /\ndéblocage d'une carte" as CRT02
+    usecase "<size:9>UC-CRT-03</size>\nDemander une\nnouvelle carte" as CRT03 <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F
+  }
+
+  rectangle "Module 5 - Virements" as M_VIR {
+    usecase "<size:9>UC-VIR-01</size>\nEffectuer un virement" as VIR01
+    usecase "<size:9>UC-VIR-02</size>\nConsulter ses virements" as VIR02
+    usecase "<size:9>UC-VIR-03</size>\nConsulter le détail\nd'un virement" as VIR03 <<à confirmer>> #FFF6D5;line.dashed;line:B8860B
+    usecase "<size:9>UC-VIR-04</size>\nGérer ses bénéficiaires" as VIR04 <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F
+  }
+
+  rectangle "Module 6 - Crédits" as M_CRD {
+    usecase "<size:9>UC-CRD-01</size>\nConsulter les offres\nde crédit" as CRD01
+    usecase "<size:9>UC-CRD-02</size>\nSimuler un crédit" as CRD02
+    usecase "<size:9>UC-CRD-03</size>\nDéposer une demande\nde crédit" as CRD03
+    usecase "<size:9>UC-CRD-04</size>\nJoindre les pièces\njustificatives" as CRD04 <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F
+    usecase "<size:9>UC-CRD-05</size>\nSuivre une demande\nde crédit" as CRD05 <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F
+    usecase "<size:9>UC-CRD-06</size>\nConsulter ses\ncrédits en cours" as CRD06
+  }
+
+  rectangle "Module 7 - Assistant IA Crédits" as M_IA {
+    usecase "<size:9>UC-IA-01</size>\nInterroger l'assistant\nIA crédits" as IA01
+    usecase "<size:9>UC-IA-02</size>\nS'informer sur les\nproduits, taux et durées" as IA02
+    usecase "<size:9>UC-IA-03</size>\nS'informer sur les\ndocuments requis" as IA03
+    usecase "<size:9>UC-IA-04</size>\nEstimer ses\nmensualités" as IA04 <<à confirmer>> #FFF6D5;line.dashed;line:B8860B
+    usecase "<size:9>UC-IA-05</size>\nÉvaluer son\néligibilité" as IA05 <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F
+  }
+
+  rectangle "Module 8 - Administration" as M_ADM {
+    usecase "<size:9>UC-ADM-01</size>\nConsulter le tableau\nde bord administrateur" as ADM01
+    usecase "<size:9>UC-ADM-02</size>\nConsulter les\nstatistiques" as ADM02
+    usecase "<size:9>UC-ADM-03</size>\nAnalyser les règles\nd'association" as ADM03
+    usecase "<size:9>UC-ADM-04</size>\nGérer les utilisateurs" as ADM04
+    usecase "<size:9>UC-ADM-05</size>\nGérer les comptes\nbancaires" as ADM05 <<à confirmer>> #FFF6D5;line.dashed;line:B8860B
+    usecase "<size:9>UC-ADM-06</size>\nConsulter les\ndemandes de crédit" as ADM06
+    usecase "<size:9>UC-ADM-07</size>\nTraiter une demande" as ADM07
+    usecase "<size:9>UC-ADM-08</size>\nTraiter une demande\nde carte" as ADM08
+    usecase "<size:9>UC-ADM-09</size>\nTraiter une demande\nd'ouverture de compte" as ADM09
+    usecase "<size:9>UC-ADM-10</size>\nTraiter une demande\nde virement" as ADM10
+    usecase "<size:9>UC-ADM-11</size>\nTraiter une demande\nde crédit" as ADM11 <<conceptuel>> #EEEEEE;line.dashed;line:7F7F7F
+    usecase "<size:9>UC-ADM-12</size>\nMotiver un refus" as ADM12
+    usecase "<size:9>UC-ADM-13</size>\nNotifier l'utilisateur" as ADM13
+  }
+}
+
+' -----------------------------------------------------------------------------
+'  ACTEURS SECONDAIRES (a droite) - systemes externes
+' -----------------------------------------------------------------------------
+actor "Service de messagerie\n(SMTP Gmail / Ethereal)" as Mail <<système>>
+actor "Assistant IA Crédits\n(LLM externe)" as LLM <<système>>
+
+' -----------------------------------------------------------------------------
+'  GENERALISATION DES ACTEURS
+' -----------------------------------------------------------------------------
+Client --|> Utilisateur
+Admin --|> Utilisateur
+
+' -----------------------------------------------------------------------------
+'  ASSOCIATIONS - Visiteur
+' -----------------------------------------------------------------------------
+Visiteur -- PUB01
+Visiteur -- PUB02
+Visiteur -- AUT01
+
+' -----------------------------------------------------------------------------
+'  ASSOCIATIONS - Utilisateur authentifie (heritees par Client et Administrateur)
+' -----------------------------------------------------------------------------
+Utilisateur -- AUT02
+Utilisateur -- AUT03
+Utilisateur -- AUT04
+Utilisateur -- AUT05
+
+' -----------------------------------------------------------------------------
+'  ASSOCIATIONS - Client
+' -----------------------------------------------------------------------------
+Client -- PRF01
+Client -- CPT01
+Client -- CPT03
+Client -- CPT04
+Client -- CPT05
+Client -- CPT07
+Client -- CPT08
+Client -- CRT01
+Client -- CRT02
+Client -- CRT03
+Client -- VIR01
+Client -- VIR02
+Client -- VIR04
+Client -- CRD01
+Client -- CRD02
+Client -- CRD03
+Client -- CRD05
+Client -- CRD06
+Client -- IA01
+
+' -----------------------------------------------------------------------------
+'  ASSOCIATIONS - Administrateur
+' -----------------------------------------------------------------------------
+Admin -- ADM01
+Admin -- ADM02
+Admin -- ADM03
+Admin -- ADM04
+Admin -- ADM05
+Admin -- ADM06
+Admin -- ADM07
+
+' -----------------------------------------------------------------------------
+'  ASSOCIATIONS - Acteurs secondaires
+' -----------------------------------------------------------------------------
+AUT04 -- Mail
+IA01 -- LLM
+
+' -----------------------------------------------------------------------------
+'  RELATIONS ENTRE CAS D'UTILISATION
+' -----------------------------------------------------------------------------
+' <<extend>> : comportement optionnel -> fleche vers le cas de base
+AUT06 ..> AUT05 : <<extend>>
+PRF02 ..> PRF01 : <<extend>>
+PRF03 ..> PRF01 : <<extend>>
+CPT02 ..> CPT01 : <<extend>>
+VIR03 ..> VIR02 : <<extend>>
+CRD04 ..> CRD03 : <<extend>>
+ADM12 ..> ADM07 : <<extend>>\n[décision = refus]
+
+' <<include>> : comportement obligatoire -> fleche vers le cas inclus
+CPT05 ..> CPT06 : <<include>>
+ADM07 ..> ADM13 : <<include>>
+
+' Generalisation de cas d'utilisation
+IA02 --|> IA01
+IA03 --|> IA01
+IA04 --|> IA01
+IA05 --|> IA01
+ADM08 --|> ADM07
+ADM09 --|> ADM07
+ADM10 --|> ADM07
+ADM11 --|> ADM07
+
+' -----------------------------------------------------------------------------
+'  NOTES ET LEGENDE
+' -----------------------------------------------------------------------------
+note as N_PRECONDITION
+  <b>Précondition commune :</b> tous les cas d'utilisation des modules 2 à 8
+  (sauf UC-AUT-04) exigent que l'acteur soit authentifié (UC-AUT-02, jeton signé).
+  <b>Canaux :</b> les cas d'utilisation sont indépendants du canal (Web / Mobile).
+  Le canal Web (React, responsive) est EXISTANT ; l'application mobile native est CONCEPTUELLE.
+end note
+
+legend right
+  <b>Légende - statut des cas d'utilisation</b>
+  |= Représentation |= Statut |
+  | Fond blanc, trait plein | EXISTANT (vérifié dans le code) |
+  | «conceptuel», fond gris, pointillé | CONCEPTUEL (non implémenté) |
+  | «à confirmer», fond jaune, pointillé | À CONFIRMER (partiel / ambigu) |
+  <b>Relations :</b> association (trait plein), «include», «extend»,
+  généralisation (flèche à tête triangulaire creuse).
+endlegend
+
+@enduml

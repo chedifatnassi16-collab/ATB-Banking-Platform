@@ -10,6 +10,7 @@ import Branches from './pages/Branches';
 import Contact from './pages/Contact';
 import Login from './pages/Login';
 import ForgotPassword from './pages/ForgotPassword';
+import EspaceBancaire from './pages/EspaceBancaire';
 import ClientLayout from './layouts/ClientLayout';
 import AdminLayout from './layouts/AdminLayout';
 import ClientHome from './pages/client/ClientHome';
@@ -19,10 +20,13 @@ import TransfersPage from './pages/client/TransfersPage';
 import LoansPage from './pages/client/LoansPage';
 import NotificationsPage from './pages/client/NotificationsPage';
 import ProfilePage from './pages/client/ProfilePage';
+import DemandesPage from './pages/client/DemandesPage';
+import CompteCourantPage from './pages/client/CompteCourantPage';
 import AdminHome from './pages/admin/AdminHome';
 import AdminClients from './pages/admin/AdminClients';
 import AdminRules from './pages/admin/AdminRules';
 import AdminStats from './pages/admin/AdminStats';
+import AdminRequests from './pages/admin/AdminRequests';
 
 function PublicLayout({ children }) {
   return (
@@ -90,6 +94,7 @@ export default function App() {
           />
 
           <Route path="/login" element={<Login />} />
+          <Route path="/espace-bancaire" element={<EspaceBancaire />} />
           <Route path="/forgot-password" element={<ForgotPassword />} />
 
           <Route path="/client" element={<ClientLayout />}>
@@ -100,10 +105,13 @@ export default function App() {
             <Route path="prets" element={<LoansPage />} />
             <Route path="notifications" element={<NotificationsPage />} />
             <Route path="profil" element={<ProfilePage />} />
+            <Route path="demandes" element={<DemandesPage />} />
+            <Route path="compte-courant" element={<CompteCourantPage />} />
           </Route>
 
           <Route path="/admin" element={<AdminLayout />}>
             <Route index element={<AdminHome />} />
+            <Route path="demandes" element={<AdminRequests />} />
             <Route path="clients" element={<AdminClients />} />
             <Route path="regles" element={<AdminRules />} />
             <Route path="stats" element={<AdminStats />} />

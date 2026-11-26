@@ -1,0 +1,116 @@
+@startuml 07_Diagramme_Sequence_Sprint3_Partie1_Synthese
+' =============================================================================
+'  Diagramme de sequence - Sprint 3 (Partie 1-A) : Synthese du compte
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Consulter ses comptes et l'historique" (UC8 dans 01b /
+'                      UC-CPT-01, UC-CPT-03, UC-CPT-04 dans 01)
+'  Sources : client/src/layouts/ClientLayout.jsx, src/pages/client/ClientHome.jsx,
+'            src/api/client.js, server/index.js (GET /api/client/overview,
+'            GET /api/client/account-request/eligibility), server/bankingStore.js
+'
+'  Convention (identique aux diagrammes 03 a 06) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+' =============================================================================
+
+title Séquence d'affichage de la synthèse du compte — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "ClientLayout\n(garde de l'espace)" as LAY
+participant "Synthèse\n(ClientHome.jsx)" as PAGE
+participant "API Express\n(index.js + bankingStore.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+' ---------------- 1. Accès à l'espace client ----------------
+U -> NAV : accéder à /client (après connexion)
+activate NAV
+NAV -> LAY : afficher l'espace client
+activate LAY
+LAY -> LAY : lire user (AuthContext)
+
+alt aucun utilisateur connecté
+  LAY -> NAV : redirection vers /login
+  NAV --> U : page de connexion
+else rôle administrateur
+  LAY -> NAV : redirection vers /admin
+  NAV --> U : tableau de bord administrateur
+else client connecté
+  LAY -> PAGE : afficher la Synthèse (en-tête « Bonjour, prénom »)
+  activate PAGE
+  PAGE --> NAV : « Chargement… »
+
+  ' ---------------- 2. Chargement des données (2 appels simultanés) ----------------
+  par synthèse
+    PAGE -> API : GET /api/client/overview (jeton Bearer)
+    activate API
+    API -> API : requireAuth (signature, expiration,\ntoken_version) + requireClient
+    API -> DB : 7 lectures en parallèle : compte actif, comptes, carte,\ntransactions, crédits, notifications, demandes
+    activate DB
+    DB --> API : résultats
+    deactivate DB
+    API -> API : garder 8 opérations et 5 notifications,\ncompter les demandes en attente
+    API --> PAGE : 200 { account, transactions, notifications,\npending_requests, ... } ou erreur
+    deactivate API
+  else éligibilité au compte Courant
+    PAGE -> API : GET /api/client/account-request/eligibility
+    activate API
+    API -> DB : comptes du client + demande en attente
+    activate DB
+    DB --> API : résultats
+    deactivate DB
+    API --> PAGE : { eligible }
+    deactivate API
+  end
+
+  ' ---------------- 3. Affichage ----------------
+  alt synthèse reçue (200)
+    PAGE --> NAV : type de compte, n° de compte, solde disponible, RIB,\n5 dernières opérations, nombre de notifications non lues
+    opt demandes en attente > 0
+      PAGE --> NAV : bannière « N demande(s) en attente » + lien « Voir mes demandes »
+    end
+    opt eligible = vrai (compte Épargne seul)
+      PAGE --> NAV : bannière « Ouvrez votre compte Courant »
+    end
+    PAGE -[#7F7F7F]> NAV : <color:#7F7F7F>si aucune opération : « Aucune opération récente » «conceptuel»</color>
+    NAV --> U : synthèse affichée
+  else jeton invalide ou expiré (401), rôle refusé (403), erreur serveur ou réseau
+    PAGE --> NAV : « Impossible de charger votre espace. »
+    NAV --> U : message d'erreur
+    PAGE -[#7F7F7F]> NAV : <color:#7F7F7F>si 401 : déconnexion et retour à /login «conceptuel»</color>
+  end
+  deactivate PAGE
+end
+
+deactivate LAY
+deactivate NAV
+
+note right of LAY
+  ClientLayout appelle aussi
+  GET /api/client/accounts et
+  GET /api/client/requests pour
+  l'en-tête (changement de compte
+  si plusieurs comptes, badges).
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+endlegend
+
+@enduml

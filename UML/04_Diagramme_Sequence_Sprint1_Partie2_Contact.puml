@@ -1,0 +1,90 @@
+@startuml 04_Diagramme_Sequence_Sprint1_Partie2_Contact
+' =============================================================================
+'  Diagramme de sequence - Sprint 1 (Partie 2-B) : Contact avec ATB
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Envoyer un message de contact" (UC-PUB-02 dans 01)
+'  Sources : client/src/pages/Contact.jsx, src/api/client.js (sendContact),
+'            server/index.js (POST /api/contact), server/db.js (saveContactMessage)
+'
+'  Convention (identique au diagramme 03) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+' =============================================================================
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "Contact\n(pages/Contact.jsx)" as PAGE
+participant "API Express\n(index.js + db.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+' ---------------- 1. Accès au formulaire ----------------
+U -> NAV : cliquer sur « Contact » (route /contact)
+activate NAV
+NAV -> PAGE : routeur React : afficher Contact
+activate PAGE
+PAGE --> NAV : coordonnées ATB + formulaire\n(nom, e-mail, sujet, message)
+NAV --> U : formulaire affiché
+
+' ---------------- 2. Saisie et validation côté navigateur ----------------
+U -> NAV : saisir les champs, cliquer « Envoyer le message »
+NAV -> NAV : contrôle HTML5 (required, type="email")
+
+alt champ vide ou e-mail mal formé
+  NAV --> U : message du navigateur, envoi bloqué
+else formulaire valide
+  NAV -> PAGE : onSubmit()
+  PAGE --> NAV : bouton « Envoi… » désactivé
+
+  ' ---------------- 3. Traitement côté serveur ----------------
+  PAGE -> API : sendContact(form)\nPOST /api/contact (via proxy Vite)
+  activate API
+  API -> API : vérifier les 4 champs obligatoires\n(sinon 400 « All fields are required. »)
+  API -> API : saveContactMessage()
+
+  alt PostgreSQL connecté et USE_FALLBACK = false
+    API -> DB : INSERT INTO contact_messages\nRETURNING id, created_at
+    activate DB
+    DB --> API : id, created_at
+    deactivate DB
+  else mode données locales
+    API -> API : id temporaire (message non enregistré)
+  end
+
+  API -[#7F7F7F]> API : <color:#7F7F7F>vérifier le format de l'e-mail,</color>\n<color:#7F7F7F>envoyer un accusé de réception par e-mail «conceptuel»</color>
+
+  ' ---------------- 4. Réponse à l'utilisateur ----------------
+  alt succès
+    API --> PAGE : 201 Created { success, data }
+    PAGE --> NAV : « Message envoyé. Notre équipe vous répondra sous peu. »\n+ formulaire vidé
+  else erreur 400, 500 ou backend injoignable
+    API --> PAGE : erreur
+    PAGE --> NAV : « Échec de l'envoi. Vérifiez que le serveur API est démarré. »
+  end
+  deactivate API
+  NAV --> U : confirmation ou message d'erreur
+end
+
+deactivate PAGE
+deactivate NAV
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+endlegend
+
+@enduml

@@ -1,0 +1,98 @@
+@startuml 04_Diagramme_Sequence_Sprint1_Partie2_Agences
+' =============================================================================
+'  Diagramme de sequence - Sprint 1 (Partie 2-A) : Consultation des agences
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Consulter les informations publiques"
+'    (UC1 dans 01b / UC-PUB-01 dans 01)
+'  Sources : client/src/pages/Branches.jsx, src/api/client.js (fetchBranches),
+'            server/index.js (GET /api/branches), server/db.js (getBranches)
+'
+'  Convention (identique au diagramme 03) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+' =============================================================================
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "Branches\n(pages/Branches.jsx)" as PAGE
+participant "API Express\n(index.js + db.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+' ---------------- 1. Accès à la page et chargement ----------------
+U -> NAV : cliquer sur « Agences » (route /branches)
+activate NAV
+NAV -> PAGE : routeur React : afficher Branches
+activate PAGE
+PAGE --> NAV : « Chargement des agences… »
+PAGE -> API : fetchBranches("all")\nGET /api/branches?region=all (via proxy Vite)
+activate API
+API -> API : getBranches("all")
+
+alt PostgreSQL connecté et USE_FALLBACK = false
+  API -> DB : SELECT * FROM branches\nORDER BY region, city, name
+  activate DB
+  DB --> API : agences
+  deactivate DB
+else mode données locales
+  API -> API : lire branches (data/fallback.js)
+end
+
+alt succès
+  API --> PAGE : 200 OK [ agences ]
+  PAGE -> PAGE : setBranches(agences)
+  PAGE --> NAV : liste : nom, adresse, ville, région, téléphone
+  NAV --> U : agences affichées
+  PAGE -[#7F7F7F]> NAV : <color:#7F7F7F>si liste vide : « Aucune agence disponible » «conceptuel»</color>
+else erreur 500 ou backend injoignable
+  API --> PAGE : erreur
+  PAGE --> NAV : « Impossible de charger les agences. »
+  NAV --> U : message d'erreur affiché
+end
+deactivate API
+
+note right of PAGE
+  Au montage, un 2e appel identique
+  (GET /api/branches?region=all) remplit
+  les boutons de filtre par région.
+end note
+
+' ---------------- 2. Filtrage par région ----------------
+opt le client choisit une région
+  U -> NAV : cliquer sur une région (ex. « Sud »)
+  NAV -> PAGE : setRegion("Sud")
+  PAGE -> API : GET /api/branches?region=Sud
+  activate API
+  API -> API : getBranches("Sud")\n(WHERE region = $1, ou filtre local)
+  API --> PAGE : 200 OK [ agences de la région ]
+  deactivate API
+  PAGE --> NAV : liste filtrée
+  NAV --> U : agences de la région affichées
+end
+
+' ---------------- 3. Extensions conceptuelles ----------------
+U -[#7F7F7F]> NAV : <color:#7F7F7F>rechercher une agence par nom / ville, voir son détail «conceptuel»</color>
+
+deactivate PAGE
+deactivate NAV
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+endlegend
+
+@enduml

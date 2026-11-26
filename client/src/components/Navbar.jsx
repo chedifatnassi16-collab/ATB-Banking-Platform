@@ -9,7 +9,7 @@ const links = [
   { to: '/dashboard', label: 'Indicateurs' },
   { to: '/branches', label: 'Agences' },
   { to: '/contact', label: 'Contact' },
-  { to: '/login', label: 'Espace bancaire', cta: true },
+  { to: '/espace-bancaire', label: 'Espace bancaire', cta: true },
 ];
 
 export default function Navbar() {

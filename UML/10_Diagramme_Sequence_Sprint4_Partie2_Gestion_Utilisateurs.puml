@@ -1,0 +1,160 @@
+@startuml 10_Diagramme_Sequence_Sprint4_Partie2_Gestion_Utilisateurs
+' =============================================================================
+'  Diagramme de sequence - Sprint 4 (Partie 2) : Gestion des utilisateurs
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Gerer les utilisateurs" (UC17 dans 01b / UC-ADM-04 dans 01)
+'  Sources : client/src/pages/admin/AdminClients.jsx, src/api/client.js,
+'            server/index.js (GET /api/admin/overview, POST / PUT / DELETE
+'            /api/admin/users), server/bankingStore.js (listUsers,
+'            adminCreateUser, adminUpdateUser, adminDeleteUser), server/auth.js
+'
+'  Convention (identique aux diagrammes 03 a 09) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+'    - note jaune                  : A CONFIRMER
+'  Aucun mot de passe n'est lu ni affiche : seul un nouveau mot de passe
+'  saisi par l'admin est envoye, puis hache (scrypt) avant enregistrement.
+' =============================================================================
+
+title Séquence de gestion des utilisateurs par l'administrateur — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Administrateur" as ADM
+participant "Navigateur" as NAV
+participant "Utilisateurs\n(AdminClients.jsx)" as PAGE
+participant "API Express\n(index.js + bankingStore.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+== 1. Chargement de la liste ==
+
+ADM -> NAV : menu « Utilisateurs » (/admin/clients)
+activate NAV
+ref over NAV, PAGE
+  Garde AdminLayout : non connecté → /login, client → /client (diagramme 09)
+end ref
+NAV -> PAGE : afficher la page
+activate PAGE
+PAGE -> API : GET /api/admin/overview (jeton Bearer)
+activate API
+API -> API : requireAuth + requireAdmin
+
+alt jeton invalide ou expiré (401), utilisateur non admin (403), erreur serveur ou réseau
+  API --> PAGE : erreur
+  PAGE --> NAV : « Impossible de charger les utilisateurs. »
+else administrateur authentifié
+  API -> DB : SELECT utilisateurs + 1er compte (type, n°, solde) + nombre de comptes
+  activate DB
+  DB --> API : lignes (le password_hash n'est jamais renvoyé)
+  deactivate DB
+  API --> PAGE : 200 { users, loan_requests, ... }
+  PAGE --> NAV : tableau : nom, e-mail, rôle, compte, solde, actions\n+ demandes de prêt (lecture seule)
+end
+deactivate API
+NAV --> ADM : liste affichée
+
+opt filtrer par rôle
+  ADM -> NAV : cliquer « Tous », « Clients » ou « Admins »
+  NAV -> PAGE : setFilter(rôle)
+  PAGE --> NAV : liste filtrée (dans le navigateur, sans appel API)
+end
+ADM -[#7F7F7F]> NAV : <color:#7F7F7F>rechercher par nom / e-mail, paginer, filtrer par statut «conceptuel»</color>
+
+== 2. Action de l'administrateur ==
+
+alt modifier un utilisateur
+  ADM -> NAV : cliquer « Modifier »
+  NAV -> PAGE : startEdit()
+  PAGE --> NAV : formulaire pré-rempli (mot de passe laissé vide)
+  ADM -> NAV : modifier les champs, cliquer « Enregistrer »
+  NAV -> NAV : contrôle HTML5 (nom requis, e-mail valide)
+  PAGE -> API : PUT /api/admin/users/:id\n{ nom, e-mail, tél., ville, rôle, type de compte, solde, [nouveau mot de passe] }
+  activate API
+  API -> API : requireAuth + requireAdmin ; e-mail unique, mot de passe >= 6 (haché scrypt),\nrôle valide, pas de retrait de son propre rôle admin, au moins un admin restant
+  API -> DB : transaction : UPDATE users ; UPDATE 1er compte (type, solde)
+  activate DB
+  DB --> API : COMMIT
+  deactivate DB
+  deactivate API
+
+else promouvoir / rétrograder
+  ADM -> NAV : cliquer « Promouvoir » ou « Rétrograder » puis confirmer
+  PAGE -> API : PUT /api/admin/users/:id { role }
+  activate API
+  API -> API : requireAuth + requireAdmin ; mêmes règles sur les rôles
+  API -> DB : UPDATE users.role (+ notification si promu,\n+ compte créé si rétrogradé sans compte)
+  activate DB
+  DB --> API : COMMIT
+  deactivate DB
+  deactivate API
+
+else supprimer un utilisateur
+  ADM -> NAV : cliquer « Supprimer »
+  PAGE -> PAGE : refuser s'il s'agit de son propre compte
+  PAGE --> NAV : « Supprimer définitivement … ? »
+  ADM -> NAV : confirmer
+  PAGE -> API : DELETE /api/admin/users/:id
+  activate API
+  API -> API : requireAuth + requireAdmin ; ni soi-même, ni le dernier admin
+  API -> DB : DELETE FROM users (suppression physique en cascade :\ncomptes, cartes, opérations, crédits, demandes, notifications)
+  activate DB
+  DB --> API : COMMIT
+  deactivate DB
+  deactivate API
+
+else ajouter un utilisateur
+  ADM -> NAV : remplir « Ajouter un utilisateur » (mot de passe obligatoire)
+  PAGE -> API : POST /api/admin/users
+  activate API
+  API -> API : requireAuth + requireAdmin ; champs requis, e-mail unique,\nmot de passe >= 6 (haché scrypt), rôle valide
+  API -> DB : transaction : INSERT users\n(+ compte, carte et notification si rôle client)
+  activate DB
+  DB --> API : COMMIT
+  deactivate DB
+  deactivate API
+end
+
+' ---------------- 3. Résultat commun ----------------
+alt opération réussie
+  API --> PAGE : 200 / 201
+  PAGE --> NAV : « Utilisateur mis à jour. » / « … est maintenant admin. »\n/ « Utilisateur supprimé. » / « Utilisateur créé. »
+  PAGE -> API : recharger la liste (GET /api/admin/overview)
+  API --> PAGE : liste à jour
+else règle non respectée, utilisateur introuvable, erreur base ou réseau
+  API --> PAGE : 400 { error } (code par défaut) ; ROLLBACK
+  PAGE --> NAV : message d'erreur du serveur
+end
+NAV --> ADM : résultat affiché
+
+ADM -[#7F7F7F]> NAV : <color:#7F7F7F>activer / désactiver un compte (statut), voir une fiche détaillée «conceptuel»</color>
+
+deactivate PAGE
+deactivate NAV
+
+note right of DB #FFF6D5
+  <b>À confirmer :</b> l'admin peut modifier
+  directement le solde du 1er compte,
+  sans écriture dans « transactions ».
+  Comportement voulu pour la démo ?
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+  Note jaune : À CONFIRMER
+endlegend
+
+@enduml

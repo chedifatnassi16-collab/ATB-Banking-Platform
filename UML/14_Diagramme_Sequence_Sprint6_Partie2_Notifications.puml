@@ -1,0 +1,118 @@
+@startuml 14_Diagramme_Sequence_Sprint6_Partie2_Notifications
+' =============================================================================
+'  Diagramme de sequence - Sprint 6 (Partie 2-A) : Notifications
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Consulter ses notifications" (UC6 dans 01b /
+'                      UC-AUT-05 + UC-AUT-06 dans 01)
+'  Sources : client/src/pages/client/NotificationsPage.jsx, src/api/client.js
+'            (fetchNotifications, markNotificationsRead), server/index.js
+'            (GET /api/client/notifications, POST /api/client/notifications/read),
+'            server/bankingStore.js (getNotificationsByUser, markNotificationsRead,
+'            notify)
+'
+'  Convention (identique aux diagrammes 03 a 13) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+' =============================================================================
+
+title Séquence de consultation des notifications — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "Notifications\n(NotificationsPage.jsx)" as PAGE
+participant "API Express\n(index.js + bankingStore.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+' ---------------- 1. Chargement de la liste ----------------
+U -> NAV : menu « Notifications » (/client/notifications)
+activate NAV
+ref over NAV, PAGE
+  Garde ClientLayout et session (diagramme 13)
+end ref
+NAV -> PAGE : afficher la page
+activate PAGE
+PAGE --> NAV : « Aucune notification. » en attendant\n(pas d'indicateur de chargement)
+PAGE -> API : GET /api/client/notifications (jeton Bearer)
+activate API
+API -> API : requireAuth
+
+alt jeton refusé (401), erreur serveur ou réseau
+  API --> PAGE : erreur
+  PAGE --> NAV : la liste reste vide (erreur non signalée)
+else utilisateur authentifié
+  API -> DB : SELECT id, title, message, category, read, created_at\nFROM notifications WHERE user_id = $1 ORDER BY created_at DESC
+  activate DB
+  DB --> API : notifications
+  deactivate DB
+  API --> PAGE : 200 [ notifications ]
+  alt aucune notification
+    PAGE --> NAV : « Aucune notification. » + « Tout est à jour. »
+  else notifications présentes
+    PAGE --> NAV : titre, message, date, badge « Nouveau » / « Lu »\n+ « N notification(s) non lue(s). »
+  end
+end
+deactivate API
+NAV --> U : notifications affichées
+
+' ---------------- 2. Filtre ----------------
+opt filtrer
+  U -> NAV : cliquer « Toutes », « Non lues » ou « Lues »
+  NAV -> PAGE : setFilter()
+  PAGE --> NAV : liste filtrée (dans le navigateur, sans appel API)
+end
+
+' ---------------- 3. Tout marquer comme lu ----------------
+opt cliquer « Tout marquer comme lu »
+  U -> NAV : cliquer le bouton
+  NAV -> PAGE : markAll()
+  PAGE -> API : POST /api/client/notifications/read
+  activate API
+  API -> API : requireAuth
+  API -> DB : UPDATE notifications SET read = TRUE WHERE user_id = $1\npuis SELECT de la liste
+  activate DB
+  DB --> API : liste à jour
+  deactivate DB
+  alt succès
+    API --> PAGE : 200 [ notifications lues ]
+    PAGE --> NAV : badges « Lu » + « Tout est à jour. »
+  else erreur (401, serveur, réseau)
+    API --> PAGE : erreur
+    PAGE --> NAV : aucun changement (erreur non signalée)
+  end
+  deactivate API
+end
+
+U -[#7F7F7F]> NAV : <color:#7F7F7F>marquer UNE notification comme lue, voir son détail,</color>\n<color:#7F7F7F>recevoir en temps réel (push / WebSocket) «conceptuel»</color>
+
+deactivate PAGE
+deactivate NAV
+
+note right of DB
+  Les notifications sont créées par le
+  serveur (fonction notify) lors d'autres
+  scénarios : inscription, demandes,
+  décisions de l'admin, virements.
+  Aucun e-mail ni push n'est envoyé.
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+endlegend
+
+@enduml

@@ -1,0 +1,139 @@
+@startuml 05_Diagramme_Sequence_Sprint2_Partie1_Connexion
+' =============================================================================
+'  Diagramme de sequence - Sprint 2 (Partie 1) : Connexion
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Se connecter" (UC3 dans 01b / UC-AUT-02 dans 01)
+'  Sources : client/src/pages/EspaceBancaire.jsx et Login.jsx,
+'            src/context/AuthContext.jsx, src/api/client.js (loginRequest),
+'            server/index.js (POST /api/auth/login), server/bankingStore.js
+'            (login, issueSession), server/auth.js (verifyPassword, createToken)
+'
+'  Convention (identique aux diagrammes 03 et 04) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+'    - note jaune                  : A CONFIRMER
+'  Aucun identifiant reel ni secret n'apparait dans ce diagramme.
+' =============================================================================
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client /\nAdministrateur" as U
+participant "Navigateur" as NAV
+participant "Page de connexion\n(EspaceBancaire.jsx)" as PAGE
+participant "AuthContext\n(AuthContext.jsx)" as CTX
+participant "API Express\n(index.js + bankingStore.js)" as API
+participant "auth.js\n(scrypt + jeton)" as AUTH
+database "PostgreSQL\n(atb_bank)" as DB
+
+' ---------------- 1. Affichage du formulaire ----------------
+U -> NAV : ouvrir l'espace de connexion\n(/espace-bancaire ou /login)
+activate NAV
+NAV -> PAGE : routeur React : afficher le formulaire
+activate PAGE
+PAGE --> NAV : formulaire (e-mail, mot de passe)
+NAV --> U : formulaire affiché
+
+' ---------------- 2. Saisie et contrôle navigateur ----------------
+U -> NAV : saisir e-mail + mot de passe, cliquer « Se connecter »
+NAV -> NAV : contrôle HTML5 (required, type="email")
+
+alt champ vide ou e-mail mal formé
+  NAV --> U : message du navigateur, envoi bloqué
+else formulaire valide
+  NAV -> PAGE : onLogin()
+  PAGE -> CTX : login(email, motDePasse)
+  activate CTX
+
+  ' ---------------- 3. Authentification côté serveur ----------------
+  CTX -> API : POST /api/auth/login\n{ email, motDePasse, account_id? }
+  activate API
+  API -[#7F7F7F]> API : <color:#7F7F7F>limiter les tentatives (anti force brute) «conceptuel»</color>
+  API -> DB : SELECT * FROM users WHERE LOWER(email) = LOWER($1)
+  activate DB
+  DB --> API : utilisateur (avec password_hash) ou aucun
+  deactivate DB
+  API -> AUTH : [si utilisateur trouvé]\nverifyPassword(motDePasse, password_hash)
+  activate AUTH
+  AUTH --> API : vrai / faux (scrypt, comparaison à temps constant)
+  deactivate AUTH
+
+  alt utilisateur inexistant ou mot de passe incorrect
+    API --> CTX : 401 « Email ou mot de passe incorrect. »
+    CTX --> PAGE : erreur
+    PAGE --> NAV : « Identifiants incorrects. »
+    NAV --> U : message d'erreur affiché
+
+  else erreur serveur ou backend injoignable
+    API --> CTX : erreur (code 400 par défaut) ou pas de réponse
+    CTX --> PAGE : erreur
+    PAGE --> NAV : « Identifiants incorrects. » (même message)
+    NAV --> U : message d'erreur affiché
+
+  else identifiants valides
+    API -[#7F7F7F]> API : <color:#7F7F7F>vérifier que le compte utilisateur est actif «conceptuel»</color>
+    opt rôle = client
+      API -> DB : SELECT id FROM accounts\n(compte choisi s'il lui appartient, sinon le premier)
+      activate DB
+      DB --> API : compte actif
+      deactivate DB
+    end
+    API -> AUTH : createToken(uid, rôle, compte actif, version)
+    activate AUTH
+    AUTH --> API : jeton signé HMAC-SHA256 (valable 8 h)
+    deactivate AUTH
+    API --> CTX : 200 OK { token, user } (sans mot de passe)
+
+    ' ---------------- 4. Session côté navigateur et redirection ----------------
+    CTX -> NAV : localStorage.setItem("atb_token", jeton)
+    CTX -> CTX : setToken(), setUser()
+    CTX --> PAGE : user
+
+    alt user.role = "admin"
+      PAGE -> NAV : navigate("/admin")
+      NAV --> U : tableau de bord administrateur
+    else user.role = "client"
+      PAGE -> NAV : navigate("/client")
+      NAV --> U : espace client
+    end
+  end
+  deactivate API
+  deactivate CTX
+end
+
+deactivate PAGE
+deactivate NAV
+
+note right of AUTH
+  Ensuite, chaque appel envoie
+  l'en-tête "Authorization: Bearer" + jeton.
+  Le serveur vérifie la signature,
+  l'expiration et la version de
+  session (token_version).
+end note
+
+note right of NAV #FFF6D5
+  <b>À confirmer :</b> HTTPS en
+  production (en développement,
+  les échanges passent en HTTP).
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+  Note jaune : À CONFIRMER
+endlegend
+
+@enduml

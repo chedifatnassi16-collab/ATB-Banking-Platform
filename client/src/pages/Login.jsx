@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { getPendingAccount, useAuth } from '../context/AuthContext';
 export default function Login() {
   const { login, user, loading } = useAuth();
+  const pendingAccount = getPendingAccount();
   const navigate = useNavigate();
   const [email, setEmail] = useState('amine.client.atb@gmail.com');
   const [password, setPassword] = useState('Client@2026');
@@ -35,6 +36,16 @@ export default function Login() {
         <img src="/atb-logo.png" alt="ATB" className="atb-logo atb-logo--login" />
         <h1>Connexion ATB</h1>
         <p className="muted">Accédez à votre espace client ou administrateur.</p>
+
+        {pendingAccount && (
+          <div className="alert success" style={{ marginBottom: '1rem' }}>
+            Changement de compte : reconnectez-vous pour accéder à votre{' '}
+            <strong>
+              {pendingAccount.account_type} · {pendingAccount.account_number}
+            </strong>
+            .
+          </div>
+        )}
 
         <div className="demo-box">
           <strong>Client (votre Gmail)</strong>

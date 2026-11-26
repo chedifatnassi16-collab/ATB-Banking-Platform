@@ -1,0 +1,105 @@
+@startuml 14_Diagramme_Sequence_Sprint6_Partie2_Profil
+' =============================================================================
+'  Diagramme de sequence - Sprint 6 (Partie 2-B) : Profil utilisateur
+'  Plateforme ATB Web - projet chedy-atb - version simplifiee
+'  Cas d'utilisation : "Gerer son profil" (UC7 dans 01b /
+'                      UC-PRF-01, UC-PRF-02, UC-PRF-03 dans 01)
+'  Sources : client/src/pages/client/ProfilePage.jsx,
+'            src/context/AuthContext.jsx (user), src/api/client.js (changePassword),
+'            server/index.js (POST /api/auth/change-password),
+'            server/bankingStore.js (updatePassword), server/auth.js
+'
+'  Aucun mot de passe reel n'apparait ; seul le hash est stocke en base.
+'
+'  Convention (identique aux diagrammes 03 a 13) :
+'    - message noir                : EXISTANT
+'    - message gris + «conceptuel» : CONCEPTUEL (non implemente)
+' =============================================================================
+
+title Séquence de consultation du profil et de changement du mot de passe — ATB Web
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam sequenceMessageAlign left
+skinparam ParticipantBorderColor #1F3A5F
+skinparam ParticipantBackgroundColor #FFFFFF
+skinparam ActorBorderColor #1F3A5F
+skinparam DatabaseBorderColor #1F3A5F
+skinparam SequenceLifeLineBorderColor #7F7F7F
+skinparam SequenceGroupBorderColor #1F3A5F
+skinparam NoteBorderColor #7F7F7F
+skinparam NoteBackgroundColor #FFFFFF
+autonumber
+
+actor "Client" as U
+participant "Navigateur" as NAV
+participant "Profil\n(ProfilePage.jsx)" as PAGE
+participant "AuthContext\n(AuthContext.jsx)" as CTX
+participant "API Express\n(index.js + bankingStore.js)" as API
+database "PostgreSQL\n(atb_bank)" as DB
+
+' ---------------- 1. Consultation du profil ----------------
+U -> NAV : menu « Profil » (/client/profil)
+activate NAV
+ref over NAV, PAGE
+  Garde ClientLayout et session (diagramme 13)
+end ref
+NAV -> PAGE : afficher la page
+activate PAGE
+PAGE -> CTX : lire user
+CTX --> PAGE : nom, e-mail, téléphone, ville\n(déjà chargés à la connexion ou par /api/auth/me)
+PAGE --> NAV : profil en lecture seule + formulaire « Sécurité »\n(aucun appel API à l'ouverture)
+NAV --> U : profil affiché
+
+U -[#7F7F7F]> NAV : <color:#7F7F7F>modifier nom, e-mail, téléphone ou ville «conceptuel»</color>
+
+' ---------------- 2. Changement du mot de passe ----------------
+opt changer son mot de passe
+  U -> NAV : saisir mot de passe actuel, nouveau, confirmation ;\ncliquer « Enregistrer »
+  NAV -> NAV : contrôle HTML5 (champs requis, nouveau : 6 caractères minimum)
+  NAV -> PAGE : onSubmit()
+  PAGE -> PAGE : nouveau = confirmation ?
+
+  alt confirmation différente
+    PAGE --> NAV : « Les mots de passe ne correspondent pas. »
+  else confirmation identique
+    PAGE -> API : POST /api/auth/change-password\n{ currentPassword, newPassword } (jeton Bearer)
+    activate API
+    API -> API : requireAuth
+    API -> DB : SELECT * FROM users WHERE id = $1
+    activate DB
+    DB --> API : utilisateur (password_hash)
+    API -> API : verifyPassword(actuel) avec scrypt ;\nnouveau >= 6 caractères
+
+    alt jeton refusé (401), mot de passe actuel incorrect,\nnouveau trop court ou erreur base / réseau
+      API --> PAGE : 401 / 400 { error }
+      PAGE --> NAV : message du serveur (ex. « Mot de passe actuel incorrect. »)\nou « Échec de la mise à jour. »
+    else valide
+      API -> DB : UPDATE users SET password_hash = scrypt(nouveau)
+      DB --> API : utilisateur mis à jour
+      API --> PAGE : 200 { success, user } (sans hash)
+      PAGE --> NAV : « Mot de passe mis à jour. » + champs vidés
+    end
+    deactivate DB
+    deactivate API
+  end
+  NAV --> U : résultat affiché
+end
+
+deactivate PAGE
+deactivate NAV
+
+note right of API
+  token_version n'est pas modifié :
+  les sessions déjà ouvertes restent
+  valides (voir diagramme 13).
+end note
+
+legend right
+  <b>Légende</b>
+  Message noir : EXISTANT (vérifié dans le code)
+  <color:#7F7F7F>Message gris «conceptuel» : CONCEPTUEL (non implémenté)</color>
+endlegend
+
+@enduml
