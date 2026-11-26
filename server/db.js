@@ -49,7 +49,13 @@ async function ensureDatabase() {
 
 export async function initDb() {
   try {
-    await ensureDatabase();
+    try {
+      await ensureDatabase();
+    } catch (err) {
+      // Hébergeurs managés (Neon, Render…) : la base existe déjà et la connexion
+      // à « postgres » peut être refusée. On continue avec DATABASE_URL tel quel.
+      console.warn('Création automatique de la base ignorée :', err.message);
+    }
     pool = new Pool({ connectionString });
     const client = await pool.connect();
     try {
